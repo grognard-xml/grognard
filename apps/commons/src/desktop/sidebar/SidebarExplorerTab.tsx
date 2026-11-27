@@ -28,6 +28,7 @@ import {
   isPathUnder,
 } from '@src/desktop/explorer/treeUtils';
 import { useActions, useAppState } from '@src/overmind';
+import { ExplorerInlineRename } from './ExplorerInlineRename';
 import { ExplorerNameDialog } from './ExplorerNameDialog';
 import type { FileTreeNode } from '@src/overmind/project/state';
 import { isMacOS, modShortcut } from '@src/utils/platform';
@@ -52,9 +53,12 @@ interface TreeRowProps {
   isActiveFile: boolean;
   isDropHighlighted: boolean;
   isFocused: boolean;
+  isRenaming: boolean;
   loadDirectoryChildren: (dirPath: string) => Promise<void>;
   node: FileTreeNode;
   onActivatePane: () => void;
+  onCancelRename: () => void;
+  onCommitRename: (value: string) => Promise<boolean>;
   onContextMenu: (event: React.MouseEvent, item: ExplorerTarget) => void;
   onOpenFile: (filePath: string) => void;
   setExpanded: (path: string, expanded: boolean) => void;
@@ -76,9 +80,12 @@ const TreeRow = memo(
     isActiveFile,
     isDropHighlighted,
     isFocused,
+    isRenaming,
     loadDirectoryChildren,
     node,
     onActivatePane,
+    onCancelRename,
+    onCommitRename,
     onContextMenu,
     onOpenFile,
     setExpanded,
@@ -88,7 +95,8 @@ const TreeRow = memo(
       name: node.name,
       path: node.path,
     };
-    const dragProps = getDragProps(item);
+    // A row being renamed is not draggable, and a drag from inside the field would pick up the row.
+    const dragProps = isRenaming ? {} : getDragProps(item);
     const dropProps = node.isDirectory ? getDropProps(item) : {};
     const interactionProps = { ...dragProps, ...dropProps } as React.HTMLAttributes<HTMLDivElement>;
 
@@ -120,7 +128,7 @@ const TreeRow = memo(
         disableRipple
         data-explorer-row
         selected={isActiveFile || isFocused}
-        onClick={() => void handleClick()}
+        onClick={isRenaming ? undefined : () => void handleClick()}
         onContextMenu={(event) => onContextMenu(event, item)}
         onDoubleClick={() => {
           if (!node.isDirectory) onOpenFile(node.path);
@@ -145,11 +153,20 @@ const TreeRow = memo(
             <InsertDriveFileOutlinedIcon sx={{ fontSize: 16 }} />
           )}
         </ListItemIcon>
-        <ListItemText
-          primary={node.name}
-          sx={{ my: 0 }}
-          primaryTypographyProps={{ noWrap: true, fontSize: '0.8125rem', lineHeight: 1.2 }}
-        />
+        {isRenaming ? (
+          <ExplorerInlineRename
+            isDirectory={node.isDirectory}
+            name={node.name}
+            onCancel={onCancelRename}
+            onCommit={onCommitRename}
+          />
+        ) : (
+          <ListItemText
+            primary={node.name}
+            sx={{ my: 0 }}
+            primaryTypographyProps={{ noWrap: true, fontSize: '0.8125rem', lineHeight: 1.2 }}
+          />
+        )}
       </ListItemButton>
     );
   },
@@ -158,12 +175,13 @@ TreeRow.displayName = 'TreeRow';
 
 interface TreeNodeProps extends Omit<
   TreeRowProps,
-  'expanded' | 'isActiveFile' | 'isDropHighlighted' | 'isFocused'
+  'expanded' | 'isActiveFile' | 'isDropHighlighted' | 'isFocused' | 'isRenaming'
 > {
   activeTabPath: string | null;
   dropTargetPath: string | null;
   expandedPaths: Set<string>;
   focusedPath: string | null;
+  renamingPath: string | null;
 }
 
 // Not memoized on purpose: it is cheap (it only builds elements) and has to follow
@@ -173,6 +191,7 @@ const TreeNode = ({
   dropTargetPath,
   expandedPaths,
   focusedPath,
+  renamingPath,
   ...rowProps
 }: TreeNodeProps) => {
   const { node } = rowProps;
@@ -186,6 +205,7 @@ const TreeNode = ({
         isActiveFile={!node.isDirectory && node.path === activeTabPath}
         isDropHighlighted={node.isDirectory && dropTargetPath === node.path}
         isFocused={focusedPath === node.path}
+        isRenaming={renamingPath === node.path}
       />
       {expanded && node.children && (
         <List disablePadding>
@@ -199,6 +219,7 @@ const TreeNode = ({
               expandedPaths={expandedPaths}
               focusedPath={focusedPath}
               node={child}
+              renamingPath={renamingPath}
             />
           ))}
         </List>
@@ -234,6 +255,7 @@ export const SidebarExplorerTab = () => {
     handleMoveClick,
     handleNewFolderClick,
     handleNewFolderConfirm,
+    cancelRename,
     handleRenameClick,
     handleShowInFolderClick,
     handleRenameConfirm,
@@ -243,10 +265,8 @@ export const SidebarExplorerTab = () => {
     newFolderOpen,
     newFolderValue,
     openRenameForItem,
-    renameOpen,
-    renameValue,
+    renamingPath,
     setNewFolderOpen,
-    setRenameOpen,
     target,
   } = useExplorerContextMenu();
 
@@ -491,6 +511,7 @@ export const SidebarExplorerTab = () => {
                 depth={0}
                 focusRow={treeKeyboard.focusRow}
                 focusedPath={treeKeyboard.focusedPath}
+                renamingPath={renamingPath}
                 focusedRowRef={focusedRowRef}
                 getDragProps={getDragProps}
                 getDropProps={getDropProps}
@@ -499,6 +520,8 @@ export const SidebarExplorerTab = () => {
                 loadDirectoryChildren={loadDirectoryChildren}
                 node={node}
                 onActivatePane={activatePane}
+                onCancelRename={cancelRename}
+                onCommitRename={handleRenameConfirm}
                 onContextMenu={handleRowContextMenu}
                 onOpenFile={handleOpenFile}
                 setExpanded={treeKeyboard.setExpanded}
@@ -538,17 +561,6 @@ export const SidebarExplorerTab = () => {
           </>
         ) : null}
       </Menu>
-
-      <ExplorerNameDialog
-        cancelLabel={t('LWC.commons.cancel')}
-        confirmLabel={t('LWC.desktop.explorer.rename')}
-        initialValue={renameValue}
-        onCancel={() => setRenameOpen(false)}
-        onConfirm={(value) => void handleRenameConfirm(value)}
-        open={renameOpen}
-        placeholder={t('LWC.desktop.explorer.rename_placeholder')}
-        title={t('LWC.desktop.explorer.rename_title')}
-      />
 
       <ExplorerNameDialog
         cancelLabel={t('LWC.commons.cancel')}

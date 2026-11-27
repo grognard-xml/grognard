@@ -2,6 +2,7 @@ import { deleteExplorerTarget } from '@src/desktop/explorer/explorerDeleteTarget
 import {
   getParentPath,
   getPathBasename,
+  joinPath,
   getProjectSchemaDirPath,
   isPathUnder,
 } from '@src/desktop/explorer/treeUtils';
@@ -32,15 +33,21 @@ export const useExplorerContextMenu = () => {
   const { activeTabPath, openTabs, rootPath, config } = useAppState().project;
   const { contentHasChanged } = useAppState().editor;
   const { skipExplorerDeleteConfirm } = useAppState().ui;
-  const { createExplorerFolder, deleteExplorerItem, moveExplorerItem, renameExplorerItem } =
-    useActions().project;
+  const {
+    createExplorerFolder,
+    deleteExplorerItem,
+    moveExplorerItem,
+    renameExplorerItem,
+    setExplorerFocusedPath,
+  } = useActions().project;
   const { notifyViaSnackbar } = useActions().ui;
   const { t } = useTranslation();
 
   const [anchorPos, setAnchorPos] = useState<{ left: number; top: number } | null>(null);
   const [target, setTarget] = useState<ExplorerTarget | null>(null);
-  const [renameOpen, setRenameOpen] = useState(false);
-  const [renameValue, setRenameValue] = useState('');
+  // The row being renamed in place. Only its path travels down to the rows; what is typed stays
+  // in the field itself, so typing never re-renders the tree.
+  const [renamingItem, setRenamingItem] = useState<ExplorerTarget | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderValue, setNewFolderValue] = useState('');
 
@@ -140,16 +147,15 @@ export const useExplorerContextMenu = () => {
   const handleRenameClick = () => {
     if (!target) return;
     closeMenu();
-    setRenameValue(target.name);
-    setRenameOpen(true);
+    setRenamingItem(target);
   };
 
   const openRenameForItem = (item: ExplorerTarget) => {
     if (isExplorerItemProtected(item, rootPath, schemaDirPath)) return;
-    setTarget(item);
-    setRenameValue(item.name);
-    setRenameOpen(true);
+    setRenamingItem(item);
   };
+
+  const cancelRename = useCallback(() => setRenamingItem(null), []);
 
   const openNewFolderIn = (folder: ExplorerTarget) => {
     if (!folder.isDirectory) return;
@@ -179,15 +185,28 @@ export const useExplorerContextMenu = () => {
     showError(result.error);
   };
 
-  const handleRenameConfirm = async (newName: string) => {
-    if (!target) return;
-    const result = await renameExplorerItem({ newName, oldPath: target.path });
+  /** Resolves true when the rename is over (done, or nothing to do) and false when it failed and
+   * the field should stay open for another try. */
+  const handleRenameConfirm = async (newName: string): Promise<boolean> => {
+    const item = renamingItem;
+    if (!item) return true;
+    const trimmed = newName.trim();
+    if (!trimmed || trimmed === item.name) {
+      setRenamingItem(null);
+      return true;
+    }
+    const result = await renameExplorerItem({ newName: trimmed, oldPath: item.path });
     if (result.success) {
-      setRenameOpen(false);
+      setRenamingItem(null);
       setTarget(null);
-      return;
+      setExplorerFocusedPath({
+        isDirectory: item.isDirectory,
+        path: joinPath(getParentPath(item.path), trimmed),
+      });
+      return true;
     }
     showError(result.error);
+    return false;
   };
 
   const handleMoveClick = async () => {
@@ -229,6 +248,7 @@ export const useExplorerContextMenu = () => {
     handleNewFolderClick,
     handleNewFolderConfirm,
     handleRenameClick,
+    cancelRename,
     handleRenameConfirm,
     handleShowInFolderClick,
     isProtected,
@@ -237,12 +257,9 @@ export const useExplorerContextMenu = () => {
     newFolderValue,
     openNewFolderIn,
     openRenameForItem,
-    renameOpen,
-    renameValue,
+    renamingPath: renamingItem?.path ?? null,
     setNewFolderOpen,
     setNewFolderValue,
-    setRenameOpen,
-    setRenameValue,
     target,
   };
 };

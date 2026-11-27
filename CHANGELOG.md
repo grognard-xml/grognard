@@ -1271,3 +1271,7 @@ The last step of an import (and `finalize_body` run over a file already in the p
 ### macOS full screen: no empty corner
 
 - In full screen on macOS the title bar no longer keeps the space it reserves for the window buttons, which move to the hidden menu-bar strip there, so the tabs start at the left edge. It returns when you leave full screen.
+
+### File navigator: rename in place
+
+- Renaming a file or folder now happens in its row in the navigator, as in Finder, instead of in a pop-up. The name is pre-filled (a file's extension is left unselected); Enter or clicking away confirms, Esc cancels, and a name that is taken or invalid keeps the field open to fix. The renamed item stays focused.
