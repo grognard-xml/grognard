@@ -1,3 +1,48 @@
+/*
+ * Grognard-protected rules.
+ *
+ * The project's own CSS (schemaRules) is injected after this file and is free to restyle the
+ * editor, but a few rules are what keeps the editing UI usable, so they must not be undone by
+ * accident. For !important declarations the cascade is reversed: a rule in an earlier layer beats
+ * every later layer and every unlayered rule, whatever its specificity, order or !important. So
+ * only the structural properties of those pieces live here, all !important. Colours, fonts,
+ * backgrounds and the icon stay in the ordinary rules below, where project CSS can change them.
+ * Do not move ordinary declarations into this layer: outside !important, a layer LOSES to
+ * unlayered rules, which would quietly weaken them.
+ *
+ * Protected: the marker that stands in for a hidden <note> (and the empty space it keeps).
+ */
+@layer grognard-ui {
+  [_tag='note'].hide {
+    display: inline-block !important;
+    overflow: hidden !important;
+    width: 0.75em !important;
+    height: 0.75em !important;
+    visibility: hidden !important;
+  }
+
+  [_tag='note'].hide::before {
+    content: '' !important;
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
+    visibility: visible !important;
+  }
+
+  .noteWrapper.note.hide::before {
+    content: '' !important;
+    display: inline-block !important;
+    width: 0.75em !important;
+    height: 0.75em !important;
+    visibility: visible !important;
+  }
+
+  [_tag='note'].hide > *,
+  .noteWrapper.hide > * {
+    display: none !important;
+  }
+}
+
 :root {
   --main-bg-color: brown;
   --person: rgb(46, 134, 222);
@@ -497,8 +542,9 @@ distinguishable at a glance. */
 /* The schema stylesheet paints the note's @type in front of the text
    (comm: , in small caps, so it reads COMM:). Commentary is already green,
    so the label is redundant. !important is required because that schema rule
-   is injected after this file. */
-[_tag='note'][type='comm']::before {
+   is injected after this file. Not for a hidden note: there ::before is its marker, and
+   removing it left an empty gap where the marker belongs. */
+[_tag='note'][type='comm']:not(.hide)::before {
   content: none !important;
   display: none !important;
 }
