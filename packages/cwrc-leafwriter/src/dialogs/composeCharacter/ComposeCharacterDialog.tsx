@@ -20,7 +20,6 @@ import {
   applyPaletteOperator,
   draftIds,
   emptyLeafSlot,
-  isSlotFilled,
   parseIdsToComposerTree,
   replaceSlotAt,
   slotAt,
@@ -59,6 +58,7 @@ import {
   insertProjectGlyphAtCursor,
   loadProjectGlyphRegistryFromDisk,
   previewComposerTree,
+  isSlotReady,
 } from '../../utilities/projectGlyphStore';
 import { ComponentsCatalogue } from './ComponentsCatalogue';
 import { LayoutAdjustDialog } from './LayoutAdjustDialog';
@@ -290,7 +290,7 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
   }, [operator]);
 
   const preview = useMemo(() => {
-    if (!parts.every(isSlotFilled)) return null;
+    if (!parts.every((part) => isSlotReady(part, registry))) return null;
     return previewComposerTree(operator, parts, registry, layoutBoxes);
   }, [operator, parts, registry, layoutBoxes]);
 
@@ -298,7 +298,7 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
 
   const renderAdjustPreview = useCallback(
     (boxes: KageBox[]) => {
-      if (!parts.every(isSlotFilled)) return '';
+      if (!parts.every((part) => isSlotReady(part, registry))) return '';
       return previewComposerTree(operator, parts, registry, boxes).svg;
     },
     [operator, parts, registry],

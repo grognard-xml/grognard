@@ -11,6 +11,8 @@ import {
   adoptGlyphwikiCandidateAndInsert,
   composeAndInsertProjectGlyph,
   composeTreeAndInsertProjectGlyph,
+  isComponentInputReady,
+  isSlotReady,
   previewComposerTree,
   previewComposition,
   resolveComponentInput,
@@ -604,5 +606,44 @@ describe('composeTreeAndInsertProjectGlyph (Phase D nesting)', () => {
     );
 
     window.__desktopStoredDocumentXml = undefined;
+  });
+});
+
+describe('isComponentInputReady', () => {
+  const registry = addProjectGlyph(emptyProjectGlyphRegistry(), composedGlyph);
+
+  it('is ready for one Chinese character, radical or stroke', () => {
+    for (const input of ['言', ' 木 ', '𠀀', '⺼', '〇', '㇀']) {
+      expect(isComponentInputReady(input, registry)).toBe(true);
+    }
+  });
+
+  it('waits while Latin is still waiting to become a character', () => {
+    for (const input of ['', ' ', 'y', 'ya', 'yan', '5', 'ｙ']) {
+      expect(isComponentInputReady(input, registry)).toBe(false);
+    }
+  });
+
+  it('waits while two characters are there, as when a binome was typed to reach one', () => {
+    expect(isComponentInputReady('言語', registry)).toBe(false);
+  });
+
+  it('is ready for the id of a glyph already in the project, but not for half of one', () => {
+    expect(isComponentInputReady('chhiv-0001', registry)).toBe(true);
+    expect(isComponentInputReady('chhiv-00', registry)).toBe(false);
+    expect(isComponentInputReady('chhiv-0002', registry)).toBe(false);
+  });
+
+  it('needs every box of a composition, nested ones included', () => {
+    const leaf = (input: string): ComposerSlot => ({ kind: 'leaf', input });
+    const nested: ComposerSlot = {
+      kind: 'nested',
+      operator: '⿱',
+      parts: [leaf('日'), leaf('ri')],
+    };
+    expect(isSlotReady(leaf('言'), registry)).toBe(true);
+    expect(isSlotReady(nested, registry)).toBe(false);
+    nested.parts[1] = leaf('月');
+    expect(isSlotReady(nested, registry)).toBe(true);
   });
 });

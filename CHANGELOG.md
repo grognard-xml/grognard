@@ -1280,3 +1280,7 @@ The last step of an import (and `finalize_body` run over a file already in the p
 
 - With notes hidden, commentary notes (`type="comm"`) left an empty gap instead of their note marker. A rule that removes the "comm:" label was also removing the marker; it now applies only to notes that are shown.
 - The few rules that hold the hidden-note marker together now sit in a protected CSS layer (`grognard-ui` in `editor.css`) that a project's own CSS cannot override, `!important` included. Colours, fonts and the icon remain open to project CSS.
+
+### Compose character: waits until each box holds a character
+
+- The composer no longer starts building while a box still holds Latin an IME has yet to turn into a character, two characters (a binome typed to reach one of them), or half of a glyph id. It builds once every box holds one Chinese character (or radical or stroke), or the id of a glyph already in the project.

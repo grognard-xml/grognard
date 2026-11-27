@@ -104,6 +104,29 @@ export const resolveComponentInput = (
   return { name: trimmed, kind: 'unknown' };
 };
 
+/** One Chinese character: Han (which includes the Kangxi and CJK radicals, and 〇) or a CJK stroke. */
+const CHINESE_COMPONENT_RE = /^[\p{Script=Han}\u31C0-\u31EF]$/u;
+
+/**
+ * Whether a box holds something the composer can build with: exactly one Chinese character, or
+ * the id of a glyph already in the project. Anything else is still being typed. That covers
+ * pinyin or romaji an IME has yet to turn into a character, a binome whose second character is
+ * about to be deleted, and a half-typed glyph id. Building a preview from those only slows the
+ * dialog down, for a result that is thrown away on the next keystroke.
+ */
+export const isComponentInputReady = (input: string, registry: ProjectGlyphRegistry): boolean => {
+  const trimmed = input.trim();
+  const chars = Array.from(trimmed);
+  if (chars.length === 1) return CHINESE_COMPONENT_RE.test(chars[0]!);
+  return chars.length > 1 && Boolean(getProjectGlyph(registry, trimmed));
+};
+
+/** `isComponentInputReady` for every leaf under a slot. */
+export const isSlotReady = (slot: ComposerSlot, registry: ProjectGlyphRegistry): boolean =>
+  slot.kind === 'leaf'
+    ? isComponentInputReady(slot.input, registry)
+    : slot.parts.every((part) => isSlotReady(part, registry));
+
 export interface ComposePreview {
   svg: string;
   kageData: string;
