@@ -1284,3 +1284,7 @@ The last step of an import (and `finalize_body` run over a file already in the p
 ### Compose character: waits until each box holds a character
 
 - The composer no longer starts building while a box still holds Latin an IME has yet to turn into a character, two characters (a binome typed to reach one of them), or half of a glyph id. It builds once every box holds one Chinese character (or radical or stroke), or the id of a glyph already in the project.
+
+### Source mode: Option/Ctrl+arrow jumps by punctuation in Chinese and Japanese projects
+
+- In Source mode, Option+Left/Right (Ctrl+Left/Right on Windows and Linux) now moves to just before the next or previous punctuation mark or line break, as in the visual editor, and Shift extends the selection. It applies to Chinese and Japanese projects only; other projects keep the editor's usual word jump.

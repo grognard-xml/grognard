@@ -27,7 +27,12 @@ import {
   restoreFolds,
 } from './xmlFolding';
 import type { LspStartOptions } from './lsp/ipcLspClient';
-import { isTibetanLanguageCode } from '../../utilities/languageCodes';
+import {
+  isChineseLanguageCode,
+  isJapaneseLanguageCode,
+  isTibetanLanguageCode,
+} from '../../utilities/languageCodes';
+import { registerPunctuationBoundaryNav } from './punctuationBoundaryNav';
 import { TIBETAN_EDITOR_FONT_FAMILY } from '../../utilities/tibetanEditorFonts';
 
 const TAG_NAME_RE = /^([a-zA-Z_:][\w:.-]*)/;
@@ -183,6 +188,9 @@ export const XmlMonacoEditor = ({
   const foldsRestoringRef = useRef<string | null>(null);
   const [editor, setEditor] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [tibetanFont, setTibetanFont] = useState(false);
+  // Option/Ctrl+arrow jumps by punctuation for Chinese and Japanese; see punctuationBoundaryNav.
+  const boundaryNavRef = useRef<ReturnType<typeof registerPunctuationBoundaryNav> | null>(null);
+  const [boundaryNavLanguage, setBoundaryNavLanguage] = useState(false);
   const [decorations, setDecorations] = useState<
     monaco.editor.IEditorDecorationsCollection | undefined
   >(undefined);
@@ -196,10 +204,15 @@ export const XmlMonacoEditor = ({
   useEffect(() => {
     void window.__leafWriterProject?.getProjectSourceLanguage?.().then((language) => {
       setTibetanFont(isTibetanLanguageCode(language));
+      setBoundaryNavLanguage(isChineseLanguageCode(language) || isJapaneseLanguageCode(language));
     });
   }, [documentPath]);
 
   useXmlLanguageClient({ documentPath, editor, lspOptions, value });
+
+  useEffect(() => {
+    boundaryNavRef.current?.setEnabled(boundaryNavLanguage);
+  }, [editor, boundaryNavLanguage]);
 
   useEffect(() => {
     if (!divEl.current) return;
@@ -276,6 +289,8 @@ export const XmlMonacoEditor = ({
     monacoEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Digit0, () =>
       sourceFontZoom.reset(),
     );
+
+    boundaryNavRef.current = registerPunctuationBoundaryNav(monacoEditor);
 
     const zoomBridge = {
       zoomIn: () => sourceFontZoom.zoomIn(),
@@ -444,6 +459,7 @@ export const XmlMonacoEditor = ({
       pairedTagUnwrapDisposable.dispose();
       closingTagAutoInsertDisposable.dispose();
       unsubscribeFontZoom();
+      boundaryNavRef.current = null;
       if (window.__leafWriterSourceZoom === zoomBridge) {
         delete window.__leafWriterSourceZoom;
       }

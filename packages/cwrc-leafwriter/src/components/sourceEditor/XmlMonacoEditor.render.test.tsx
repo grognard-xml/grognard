@@ -36,6 +36,7 @@ const makeEditorStub = () =>
     get: (target, key: string) => {
       if (key === 'dispose') return mockDispose;
       if (key === 'getValue') return () => '';
+      if (key === 'createContextKey') return () => ({ set: jest.fn(), reset: jest.fn() });
       if (key === 'getModel') return () => null;
       if (key === 'getPosition') return () => ({ lineNumber: 1, column: 1 });
       if (key === 'createDecorationsCollection')
@@ -81,7 +82,7 @@ jest.mock(
       CompletionItemInsertTextRule: { InsertAsSnippet: 4 },
     },
     KeyMod: { CtrlCmd: 1, Shift: 2, Alt: 4 },
-    KeyCode: { KeyF: 1, KeyS: 2, Enter: 3 },
+    KeyCode: { KeyF: 1, KeyS: 2, Enter: 3, LeftArrow: 5, RightArrow: 6 },
     Range: class {},
     MarkerSeverity: { Error: 8, Warning: 4 },
   }),
