@@ -976,6 +976,8 @@ export interface ElectronAPI {
   openExternalUrl: (url: string) => Promise<boolean>;
   isWindowMaximized: () => Promise<boolean>;
   onWindowMaximized: (callback: (maximized: boolean) => void) => () => void;
+  isWindowFullScreen: () => Promise<boolean>;
+  onWindowFullScreen: (callback: (fullScreen: boolean) => void) => () => void;
   onAppMenuAction: (callback: (action: string) => void) => () => void;
   onOpenRecentProject: (callback: (projectFilePath: string) => void) => () => void;
   signalRendererReady: () => Promise<void>;
@@ -1526,6 +1528,13 @@ const electronAPI: ElectronAPI = {
     const listener = (_event: Electron.IpcRendererEvent, maximized: boolean) => callback(maximized);
     ipcRenderer.on('window-maximized', listener);
     return () => ipcRenderer.removeListener('window-maximized', listener);
+  },
+  isWindowFullScreen: () => ipcRenderer.invoke('window-is-full-screen'),
+  onWindowFullScreen: (callback: (fullScreen: boolean) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, fullScreen: boolean) =>
+      callback(fullScreen);
+    ipcRenderer.on('window-full-screen', listener);
+    return () => ipcRenderer.removeListener('window-full-screen', listener);
   },
   onAppMenuAction: (callback: (action: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, action: string) => callback(action);

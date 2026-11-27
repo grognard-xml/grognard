@@ -30,6 +30,7 @@ export const TitleBar = () => {
   const { desktopWindowMode } = useAppState().ui;
   const { setDesktopWindowMode } = useActions().ui;
   const [isMaximized, setIsMaximized] = useState(false);
+  const [isFullScreen, setIsFullScreen] = useState(false);
   const [achievementsOpen, setAchievementsOpen] = useState(false);
 
   useEffect(() => {
@@ -37,6 +38,13 @@ export const TitleBar = () => {
     void window.electronAPI?.isWindowMaximized().then(setIsMaximized);
     const off = window.electronAPI?.onWindowMaximized(setIsMaximized);
     return off;
+  }, [mac]);
+
+  // In macOS full screen the traffic lights leave the window, so their reserved space is dropped.
+  useEffect(() => {
+    if (!mac) return;
+    void window.electronAPI?.isWindowFullScreen?.().then(setIsFullScreen);
+    return window.electronAPI?.onWindowFullScreen?.(setIsFullScreen);
   }, [mac]);
 
   const inDatabase = desktopWindowMode === 'database';
@@ -57,7 +65,7 @@ export const TitleBar = () => {
       style={dragStyle}
       onDoubleClick={() => void window.electronAPI?.maximizeWindow()}
     >
-      <Box sx={{ width: mac ? MAC_TRAFFIC_LIGHT_WIDTH : 8, flexShrink: 0 }} />
+      <Box sx={{ width: mac && !isFullScreen ? MAC_TRAFFIC_LIGHT_WIDTH : 8, flexShrink: 0 }} />
 
       {!mac && (
         <Box sx={{ flexShrink: 0 }} style={noDragStyle}>

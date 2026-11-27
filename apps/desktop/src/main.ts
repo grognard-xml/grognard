@@ -4351,6 +4351,7 @@ const registerIpcHandlers = () => {
   });
   ipcMain.handle('window-close', () => mainWindow?.close());
   ipcMain.handle('window-is-maximized', () => mainWindow?.isMaximized() ?? false);
+  ipcMain.handle('window-is-full-screen', () => mainWindow?.isFullScreen() ?? false);
   ipcMain.handle('popup-app-menu', (_event, x?: number, y?: number) => {
     if (!mainWindow) return;
     Menu.getApplicationMenu()?.popup({
@@ -4571,6 +4572,14 @@ const createWindow = async () => {
 
   mainWindow.on('maximize', () => mainWindow?.webContents.send('window-maximized', true));
   mainWindow.on('unmaximize', () => mainWindow?.webContents.send('window-maximized', false));
+  // On macOS the traffic lights move to the hidden menu-bar strip in full screen, so the title bar
+  // gives up the space it reserved for them.
+  mainWindow.on('enter-full-screen', () =>
+    mainWindow?.webContents.send('window-full-screen', true),
+  );
+  mainWindow.on('leave-full-screen', () =>
+    mainWindow?.webContents.send('window-full-screen', false),
+  );
 
   mainWindow.on('page-title-updated', (event) => {
     event.preventDefault();

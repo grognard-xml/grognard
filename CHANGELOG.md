@@ -1267,3 +1267,7 @@ The last step of an import (and `finalize_body` run over a file already in the p
 
 - The temperature in the AI settings is now saved when you leave the field or press Enter (limited to 0–2). Before, it was only kept by "Establish connection", and the field rewrote what you typed, turning an emptied field into 0.
 - The default temperature of 0.1 no longer breaks OpenAI's reasoning models (gpt-5 and the o-series), which only accept their default. It is left out of requests to them, for translation and entity glosses alike. Any other model whose server answers that it won't take a temperature is retried without one, and remembered until the app restarts.
+
+### macOS full screen: no empty corner
+
+- In full screen on macOS the title bar no longer keeps the space it reserves for the window buttons, which move to the hidden menu-bar strip there, so the tabs start at the left edge. It returns when you leave full screen.
