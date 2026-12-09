@@ -9,7 +9,13 @@ export interface WikisourceParallelResult {
   url: string;
   pageTitle?: string;
   sections?: { id: string; slug: string; title: string; rowCount: number }[];
-  chapters?: { id: string; title: string; text: string }[];
+  /** Wikisource: each 卷's headings and running text in order, for the transfer's `<head>`s (#60). */
+  chapters?: {
+    id: string;
+    title: string;
+    text: string;
+    rows?: { kind: 'heading' | 'content'; text: string }[];
+  }[];
 }
 
 export interface FetchWikisourceParallelOptions {

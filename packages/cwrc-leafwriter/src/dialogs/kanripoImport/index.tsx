@@ -124,7 +124,13 @@ interface ParallelSource {
   text: string;
   kind?: 'file' | 'paste' | 'ctext' | 'wikisource' | 'url' | 'daozang' | 'folder-reference';
   url?: string;
-  chapters?: { id: string; title: string; text: string }[];
+  /** Wikisource: each 卷's headings and running text in order, for the transfer's `<head>`s (#60). */
+  chapters?: {
+    id: string;
+    title: string;
+    text: string;
+    rows?: { kind: 'heading' | 'content'; text: string }[];
+  }[];
   /** ctext rows in page order, headings included, so the transfer can add their `<head>`s. */
   rows?: { kind: 'heading' | 'content'; text: string }[];
 }

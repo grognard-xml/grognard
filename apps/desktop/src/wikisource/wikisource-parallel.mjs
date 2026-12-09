@@ -342,6 +342,33 @@ export function htmlToParallelText(html) {
   );
 }
 
+const HEADING_RE = /<h([2-6])\b([^>]*)>([\s\S]*?)<\/h\1>/gi;
+
+/**
+ * The page as rows in reading order: each section heading (`<h2>`–`<h6>`, e.g. 太平御覽's 日下 /
+ * 日蝕 / 晷) and the running text between them. The punctuation tape uses `htmlToParallelText`,
+ * where headings are just line breaks; these rows let the transfer place a `<head>` for each.
+ * The table of contents is left out.
+ */
+export function htmlToParallelRows(html) {
+  const body = stripDivsByClass(html, ['toc']);
+  const rows = [];
+  const pushContent = (fragment) => {
+    const text = htmlToParallelText(fragment);
+    if (text) rows.push({ kind: 'content', text });
+  };
+  let pos = 0;
+  for (const match of body.matchAll(HEADING_RE)) {
+    if (/\bid="mw-toc-heading"/.test(match[2])) continue;
+    pushContent(body.slice(pos, match.index));
+    pos = match.index + match[0].length;
+    const title = htmlToParallelText(match[3]).replace(/\s+/g, '');
+    if (title) rows.push({ kind: 'heading', text: title });
+  }
+  pushContent(body.slice(pos));
+  return rows;
+}
+
 export async function mediaWikiGet(apiHost, params) {
   const apiUrl = `https://${apiHost}/w/api.php?${new URLSearchParams(params).toString()}`;
   const response = await fetch(apiUrl, { headers: FETCH_HEADERS });
@@ -421,6 +448,7 @@ async function fetchPageText(apiHost, title) {
   }
   return {
     text,
+    rows: htmlToParallelRows(html),
     pageTitle: data.parse?.title || title,
   };
 }
@@ -519,6 +547,7 @@ export async function fetchWikisourceParallel(url, options = {}) {
           id: parsed.title,
           title: parsed.title.split('/').pop() || parsed.title,
           text: single.text,
+          rows: single.rows,
         },
       ],
     };
@@ -538,6 +567,7 @@ export async function fetchWikisourceParallel(url, options = {}) {
           id: parsed.title,
           title: parsed.title.split('/').pop() || parsed.title,
           text: single.text,
+          rows: single.rows,
         },
       ],
     };
@@ -561,6 +591,7 @@ export async function fetchWikisourceParallel(url, options = {}) {
             id: parsed.title,
             title: parsed.title.split('/').pop() || parsed.title,
             text: own.text,
+            rows: own.rows,
           },
         ],
       };
@@ -582,6 +613,7 @@ export async function fetchWikisourceParallel(url, options = {}) {
       id: volumeTitle,
       title: volumeTitle.split('/').pop() || volumeTitle,
       text: volume.text,
+      rows: volume.rows,
     });
   }
 

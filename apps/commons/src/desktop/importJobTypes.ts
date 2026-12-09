@@ -39,7 +39,13 @@ export interface ImportJobParallelSource {
   text: string;
   kind?: string;
   url?: string;
-  chapters?: { id: string; title: string; text: string }[];
+  /** Wikisource: each 卷's headings and running text in order, for the transfer's `<head>`s (#60). */
+  chapters?: {
+    id: string;
+    title: string;
+    text: string;
+    rows?: { kind: 'heading' | 'content'; text: string }[];
+  }[];
 }
 
 export interface ImportJobAlignedParagraphMatch {

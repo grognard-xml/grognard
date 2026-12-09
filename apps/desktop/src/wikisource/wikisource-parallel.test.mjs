@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   classifyWikisourceTitle,
   hasRunningText,
+  htmlToParallelRows,
   htmlToParallelText,
   listEditionTrees,
   listVolumePages,
@@ -144,4 +145,22 @@ test('htmlToParallelText drops a trailing editorial source note but keeps in-tex
     htmlToParallelText('<p>子曰（《論語》）學而時習之。</p>'),
     '子曰（《論語》）學而時習之。',
   );
+});
+
+test('htmlToParallelRows keeps section headings and skips the table of contents', () => {
+  // Shape of 太平御覽/0004 on zh.wikisource.
+  const html = `
+<div id="toc" class="toc" role="navigation"><div class="toctitle"><h2 id="mw-toc-heading">目录</h2></div>
+<ul><li><a href="#日下"><span class="toctext">日下</span></a></li></ul></div>
+<div class="mw-heading mw-heading2"><h2 id="日下"><span id=".E6.97.A5.E4.B8.8B"></span>日下</h2></div>
+<p>《<a href="/wiki/帝王世紀">帝王世紀</a>》曰：文王夢日月著身。
+</p><p>又曰：漢文帝時，日中有王字。</p>
+<div class="mw-heading mw-heading2"><h2 id="日蝕"><span id="x"></span>日蝕</h2></div>
+<p>《書》曰：乃季秋月朔，辰弗集于房。</p>`;
+  assert.deepEqual(htmlToParallelRows(html), [
+    { kind: 'heading', text: '日下' },
+    { kind: 'content', text: '《帝王世紀》曰：文王夢日月著身。\n\n又曰：漢文帝時，日中有王字。' },
+    { kind: 'heading', text: '日蝕' },
+    { kind: 'content', text: '《書》曰：乃季秋月朔，辰弗集于房。' },
+  ]);
 });
