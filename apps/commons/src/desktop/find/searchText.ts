@@ -8,6 +8,7 @@ import { filterHitsForWysiwygEditor } from './wysiwygVisibleHits';
 import { tryCompileFindRegex } from './regexPatternUtils';
 import { searchInContent } from './textSearchUtils';
 import { syncActiveVisualTabContent } from './liveVisualContent';
+import { contentSignature } from './resultsFreshness';
 import type { FindFileResult } from './types';
 
 const getFilename = (filePath: string) => filePath.split(/[/\\]/).pop() ?? filePath;
@@ -46,6 +47,7 @@ const buildFileResult = (
     filePath,
     filename: getFilename(filePath),
     matches,
+    searchedSignature: contentSignature(content),
   } satisfies FindFileResult;
 };
 

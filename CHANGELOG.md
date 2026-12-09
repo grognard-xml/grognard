@@ -1288,3 +1288,8 @@ The last step of an import (and `finalize_body` run over a file already in the p
 ### Source mode: Option/Ctrl+arrow jumps by punctuation in Chinese and Japanese projects
 
 - In Source mode, Option+Left/Right (Ctrl+Left/Right on Windows and Linux) now moves to just before the next or previous punctuation mark or line break, as in the visual editor, and Shift extends the selection. It applies to Chinese and Japanese projects only; other projects keep the editor's usual word jump.
+
+### Find: clicking a project-wide result lands on the hit
+
+- Clicking a project-wide find result often opened the file without reaching the hit, or highlighted other text a little earlier in the document. Results carried character offsets into the text they were found in, but the jump read them against different text: unopened files were searched on disk, while opening one rewrites it (schema paths made absolute, header normalised), and open files hold the editor's re-serialised XML. Open files are now searched as their tab holds them, and when the text a click lands in still differs from the text searched, the jump finds the same match again (the nth hit in that file) instead of reusing stale offsets.
+- Hits inside entity notes could not be reached at all, because the editor wraps those notes in a folding element the jump did not look through. It now does.

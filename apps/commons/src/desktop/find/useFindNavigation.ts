@@ -1,7 +1,9 @@
 import { useActions, useAppState } from '@src/overmind';
 import { useCallback, useEffect, useRef } from 'react';
 import { describeTeiXPathWalkFailure } from '../xpath/teiXPathWalker';
+import { getActiveEditorContent } from './findSourceEditorHighlights';
 import { performFindJump } from './performFindJump';
+import { relocateFindHit } from './relocateFindHit';
 import { resolveTextHitInXml } from './resolveTextHitInXml';
 import type { PendingFindJump } from './types';
 
@@ -36,14 +38,38 @@ const reportFailedJump = (
     end: jump.end,
     contentLength: editorContent?.length,
   };
-  if (stage === 'locate-hit' && editorContent && mode !== 'source') {
-    const resolved = resolveTextHitInXml(editorContent, jump.start, jump.end);
+  const located =
+    stage === 'locate-hit' && editorContent
+      ? relocateFindHit(editorContent, jump, mode !== 'source')
+      : undefined;
+  if (located !== undefined) details.relocated = located ?? 'match index not in current text';
+  if (located && editorContent && mode !== 'source') {
+    const resolved = resolveTextHitInXml(editorContent, located.start, located.end);
     details.resolvedXPath = resolved?.teiXPath ?? null;
     const body = writer?.editor?.getBody();
     if (resolved && body)
       details.walkFailure = describeTeiXPathWalkFailure(body, resolved.teiXPath);
   }
   console.warn('[find-jump] could not reach the hit', details);
+};
+
+/** Jump to `jump`'s hit in `content`, first re-locating it if that text isn't the one searched. */
+const runFindJump = (jump: PendingFindJump, content: string): boolean => {
+  const editorContent = jump.contentForJump ?? getActiveEditorContent(content);
+  const isSourceMode = window.writer?.overmindState?.ui?.editorViewMode === 'source';
+  const located = relocateFindHit(editorContent, jump, !isSourceMode);
+  if (!located) return false;
+
+  return performFindJump({
+    content,
+    contentForJump: editorContent,
+    end: located.end,
+    highlightMode: jump.highlightMode,
+    ignoreCase: jump.ignoreCase,
+    query: jump.query,
+    start: located.start,
+    useRegex: jump.useRegex,
+  });
 };
 
 export const useFindNavigation = (onAfterJump?: () => void) => {
@@ -99,18 +125,7 @@ export const useFindNavigation = (onAfterJump?: () => void) => {
     const content = getContentForJump(jump.filePath);
     if (!content) return false;
 
-    if (
-      performFindJump({
-        content,
-        contentForJump: jump.contentForJump,
-        end: jump.end,
-        highlightMode: jump.highlightMode,
-        ignoreCase: jump.ignoreCase,
-        query: jump.query,
-        start: jump.start,
-        useRegex: jump.useRegex,
-      })
-    ) {
+    if (runFindJump(jump, content)) {
       completeJump();
       return true;
     }
@@ -162,18 +177,7 @@ export const useFindNavigation = (onAfterJump?: () => void) => {
       const content = getContentForJump(jump.filePath);
 
       if (isActive && window.writer && content && (isSourceMode || window.writer.editor)) {
-        if (
-          performFindJump({
-            content,
-            contentForJump: jump.contentForJump,
-            end: jump.end,
-            highlightMode: jump.highlightMode,
-            ignoreCase: jump.ignoreCase,
-            query: jump.query,
-            start: jump.start,
-            useRegex: jump.useRegex,
-          })
-        ) {
+        if (runFindJump(jump, content)) {
           pendingJumpRef.current = null;
           onAfterJumpRef.current?.();
         } else {

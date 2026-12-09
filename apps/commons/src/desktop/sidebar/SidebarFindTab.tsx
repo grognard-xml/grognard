@@ -58,6 +58,7 @@ interface FlatFindResult {
   line: number;
   matchIndexInFile: number;
   replaceable?: boolean;
+  searchedSignature?: string;
   start: number;
 }
 
@@ -79,6 +80,7 @@ const flattenResults = (
         column: match.column,
         matchIndexInFile: match.matchIndex,
         replaceable: match.replaceable,
+        searchedSignature: fileResult.searchedSignature,
         start: match.start,
         end: match.end,
       });
@@ -166,6 +168,7 @@ export const SidebarFindTab = () => {
         column: item.column,
         matchIndexInFile: item.matchIndexInFile,
         query: findQuery.trim(),
+        searchedSignature: item.searchedSignature,
         start: item.start,
         end: item.end,
         ignoreCase,

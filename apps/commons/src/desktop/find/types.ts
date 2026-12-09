@@ -19,6 +19,9 @@ export interface FindFileResult {
   filePath: string;
   filename: string;
   matches: TextHit[];
+  /** `contentSignature` of the text the matches were found in, so a jump can tell when the text
+   * it lands in (the prepared tab, the live editor) differs and re-locate the hit. */
+  searchedSignature?: string;
 }
 
 export type FindHighlightMode = 'active-only' | 'full' | 'scroll-only';
@@ -32,6 +35,8 @@ export interface PendingFindJump {
   column: number;
   matchIndexInFile: number;
   query: string;
+  /** See `FindFileResult.searchedSignature`. */
+  searchedSignature?: string;
   start: number;
   ignoreCase: boolean;
   useRegex: boolean;
