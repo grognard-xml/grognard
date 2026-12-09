@@ -108,6 +108,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: linux-deb-${{ matrix.arch }}
+          retention-days: 3
           path: |
             apps/desktop/release/*.deb
             apps/desktop/release/*.tar.gz
@@ -331,6 +332,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: macos-pkg-${{ matrix.arch }}
+          retention-days: 3
           path: |
             apps/desktop/release/*.pkg
             apps/desktop/release/*.zip
@@ -495,6 +497,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: windows-installer-${{ matrix.arch }}
+          retention-days: 3
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.exe.blockmap

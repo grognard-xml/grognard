@@ -87,6 +87,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: linux-deb-${{ matrix.arch }}
+          retention-days: 3
           path: |
             apps/desktop/release/*.deb
             apps/desktop/release/*.tar.gz
@@ -149,6 +150,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: linux-flatpak
+          retention-days: 3
           path: apps/desktop/release/*.flatpak
           if-no-files-found: error
 
@@ -311,6 +313,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: macos-${{ matrix.arch }}
+          retention-days: 3
           path: |
             apps/desktop/release/*.pkg
             apps/desktop/release/*.zip
@@ -342,6 +345,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: browser-extension
+          retention-days: 3
           path: |
             apps/desktop/release/grognard-browser-extension-chromium-*.zip
             apps/desktop/release/grognard-browser-extension-firefox-*.zip
@@ -469,6 +473,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: windows-${{ matrix.arch }}
+          retention-days: 3
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.exe.blockmap
