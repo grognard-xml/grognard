@@ -1,8 +1,12 @@
-name: Publish apt repository
+name: Publish package repositories
 
-# Builds and deploys the signed apt repository from the .deb assets of a
-# published release. Called from release.yml's apt-repo job (needs: publish,
-# which needs every build) once all platform assets are actually uploaded.
+# Builds and deploys the signed apt repository (from the .deb assets) and the
+# signed pacman repository (from the Linux .tar.gz assets) of a published
+# release. Both repositories are hosted as assets of rolling GitHub releases
+# (`apt-repo`, `arch-repo`): apt as a flat repository, pacman as a normal one.
+# GitHub Pages is not used - its 1 GB limit cannot hold ~400 MB packages.
+# Called from release.yml's apt-repo job (needs: publish, which needs every
+# build) once all platform assets are actually uploaded.
 #
 # Deliberately no `on: release: types: [published]` trigger here: despite
 # GitHub's docs claiming GITHUB_TOKEN-created releases don't retrigger
@@ -27,16 +31,99 @@ on:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 jobs:
-  apt-repo:
-    name: Build and deploy apt repo
+  arch-repo:
+    name: Build pacman repo
     runs-on: ubuntu-24.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy-pages.outputs.page_url }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag }}
+
+      - name: Download Linux tarballs and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-assets/tarballs
+          gh release download "${{ inputs.release_tag }}" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'Grognard-linux-*.tar.gz' --pattern SHA256SUMS \
+            --dir release-assets/tarballs
+          cd release-assets/tarballs
+          # Refuse to repackage anything that does not match the release's
+          # own SHA256SUMS (the PKGBUILD itself skips checksums in CI).
+          grep -E ' Grognard-linux-.*\.tar\.gz$' SHA256SUMS | sha256sum --check --strict
+
+      - name: Import signing key
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/gnupg"
+          chmod 700 "$RUNNER_TEMP/gnupg"
+          printf '%s' "$APT_GPG_PRIVATE_KEY" | gpg --batch --yes --homedir "$RUNNER_TEMP/gnupg" --import
+          gpg --homedir "$RUNNER_TEMP/gnupg" --list-secret-keys --with-colons \
+            | awk -F: '/^sec:/ { print $5; exit }' > "$RUNNER_TEMP/gpg-key-id"
+
+      # makepkg/repo-add only exist on Arch, so build in an archlinux
+      # container. makepkg refuses root: create an unprivileged user with the
+      # runner's uid so the mounted workspace and keyring stay writable.
+      - name: Build signed pacman repository
+        env:
+          APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+        run: |
+          docker run --rm \
+            -e APT_GPG_PASSPHRASE -e HOST_UID="$(id -u)" \
+            -e TAG="${{ inputs.release_tag }}" \
+            -e GPG_KEY_ID="$(cat "$RUNNER_TEMP/gpg-key-id")" \
+            -v "$GITHUB_WORKSPACE:/work" -v "$RUNNER_TEMP/gnupg:/gnupg" \
+            -w /work archlinux:base-devel bash -euxc '
+              pacman -Syu --noconfirm nodejs gnupg
+              useradd -m -u "$HOST_UID" builder
+              runuser -u builder -- env APT_GPG_PASSPHRASE="$APT_GPG_PASSPHRASE" \
+                node scripts/build-arch-repo.mjs \
+                  --input release-assets/tarballs --version "$TAG" \
+                  --output release-publish/arch \
+                  --gpg-key "$GPG_KEY_ID" --gpg-home /gnupg
+            '
+
+      # Rolling release `arch-repo`: pacman's Server. Flagged prerelease so it
+      # never becomes the repo's "Latest" release. Packages are uploaded
+      # before the database that references them, and files from older
+      # versions are deleted last, so the repo is never inconsistent.
+      - name: Add setup script and archive key
+        run: |
+          cp packaging/arch/setup-repo.sh release-publish/arch/setup.sh
+          gpg --batch --homedir "$RUNNER_TEMP/gnupg" --armor --export "$(cat "$RUNNER_TEMP/gpg-key-id")" \
+            > release-publish/arch/grognard-archive-key.asc
+
+      - name: Publish to the rolling arch-repo release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release-publish/arch
+          if ! gh release view arch-repo --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create arch-repo --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Arch (pacman) repository" \
+              --notes "Rolling pacman repository, rebuilt on every release. Do not download by hand; see packaging/arch/README.md."
+          fi
+          gh release upload arch-repo --repo "$GITHUB_REPOSITORY" --clobber *.pkg.tar.zst *.pkg.tar.zst.sig
+          gh release upload arch-repo --repo "$GITHUB_REPOSITORY" --clobber \
+            grognard.db grognard.db.sig grognard.db.tar.zst grognard.db.tar.zst.sig \
+            grognard.files grognard.files.sig grognard.files.tar.zst grognard.files.tar.zst.sig \
+            setup.sh grognard-archive-key.asc
+          ls > "$RUNNER_TEMP/keep"
+          gh release view arch-repo --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' \
+            | { grep -vxFf "$RUNNER_TEMP/keep" || true; } \
+            | while read -r stale; do
+                gh release delete-asset arch-repo "$stale" --repo "$GITHUB_REPOSITORY" --yes
+              done
+
+  apt-repo:
+    name: Build and publish apt repo
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Check out repository
@@ -78,7 +165,6 @@ jobs:
             --input release-assets/debs \
             --output release-publish/apt \
             --suite stable \
-            --component main \
             --origin "Grognard" \
             --label "Grognard" \
             --codename stable \
@@ -95,14 +181,26 @@ jobs:
             release-publish/apt/grognard-archive-key.asc \
             --clobber
 
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload apt repo to GitHub Pages
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: release-publish
-
-      - name: Deploy apt repo to GitHub Pages
-        id: deploy-pages
-        uses: actions/deploy-pages@v5
+      # Rolling release `apt-repo` = the flat apt repository's base URL.
+      # Same discipline as arch-repo: .debs first, then the indexes that
+      # reference them, then delete stale files from older versions.
+      - name: Publish to the rolling apt-repo release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release-publish/apt
+          if ! gh release view apt-repo --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create apt-repo --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "APT repository" \
+              --notes "Rolling flat apt repository, rebuilt on every release. Do not download by hand; see the Linux section of the README."
+          fi
+          gh release upload apt-repo --repo "$GITHUB_REPOSITORY" --clobber *.deb grognard-archive-key.asc
+          gh release upload apt-repo --repo "$GITHUB_REPOSITORY" --clobber Packages Packages.gz
+          gh release upload apt-repo --repo "$GITHUB_REPOSITORY" --clobber Release InRelease Release.gpg
+          ls > "$RUNNER_TEMP/keep"
+          gh release view apt-repo --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' \
+            | { grep -vxFf "$RUNNER_TEMP/keep" || true; } \
+            | while read -r stale; do
+                gh release delete-asset apt-repo "$stale" --repo "$GITHUB_REPOSITORY" --yes
+              done

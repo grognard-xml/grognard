@@ -13,9 +13,8 @@
 
 set -e
 
-APT_REPO_URL="https://grognard-xml.github.io/grognard/apt"
-APT_SUITE="stable"
-APT_COMPONENT="main"
+# Flat repository hosted as assets of the rolling "apt-repo" GitHub release.
+APT_REPO_URL="https://github.com/grognard-xml/grognard/releases/download/apt-repo"
 KEYRING="/usr/share/keyrings/grognard.asc"
 SOURCES_LIST="/etc/apt/sources.list.d/grognard.list"
 DEFAULTS="/etc/default/grognard"
@@ -49,7 +48,7 @@ done
 
 if [ -z "$KEY_SRC" ]; then
   echo "grognard: bundled apt signing key not found; skipping apt repository setup." >&2
-  echo "grognard: see https://grognard-xml.github.io/grognard/ for manual instructions." >&2
+  echo "grognard: see https://github.com/grognard-xml/grognard#linux for manual instructions." >&2
   exit 0
 fi
 
@@ -68,9 +67,9 @@ if [ ! -e "$SOURCES_LIST" ]; then
 # Added by the grognard-desktop package. Delete this file to stop receiving
 # Grognard updates via apt; set repo_add_once="false" in $DEFAULTS to keep it
 # deleted across reinstalls.
-deb [arch=$ARCH signed-by=$KEYRING] $APT_REPO_URL $APT_SUITE $APT_COMPONENT
+deb [arch=$ARCH signed-by=$KEYRING] $APT_REPO_URL ./
 EOF
-  echo "grognard: added apt repository $APT_REPO_URL ($APT_SUITE $APT_COMPONENT)." >&2
+  echo "grognard: added apt repository $APT_REPO_URL (flat)." >&2
   echo "grognard: run 'sudo apt update' to pick up future updates." >&2
 fi
 

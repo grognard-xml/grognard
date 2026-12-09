@@ -1,5 +1,15 @@
 #!/usr/bin/env node
 
+// Builds a signed FLAT apt repository (no dists/ or pool/ trees):
+//
+//   Release, InRelease, Release.gpg, Packages, Packages.gz, <every>.deb
+//
+// all directly in --output. That layout is what lets CI host it as assets of
+// a rolling GitHub release (release assets cannot be nested in directories,
+// and Pages' 1 GB limit cannot hold the .debs). Clients use:
+//
+//   deb [arch=<arch> signed-by=<key>] <base-url> ./
+
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -8,7 +18,6 @@ import zlib from 'node:zlib';
 function parseArgs(argv) {
   const options = {
     suite: 'stable',
-    component: 'main',
     origin: 'Grognard',
     label: 'Grognard',
     codename: 'stable',
@@ -34,9 +43,6 @@ function parseArgs(argv) {
         break;
       case '--suite':
         options.suite = next();
-        break;
-      case '--component':
-        options.component = next();
         break;
       case '--origin':
         options.origin = next();
@@ -97,95 +103,81 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   const inputDir = path.resolve(options.input);
   const outputDir = path.resolve(options.output);
-  const repoDir = outputDir;
-  const poolDir = path.join(repoDir, 'pool', 'main', 'l', 'grognard-desktop');
-  const distDir = path.join(repoDir, 'dists', options.suite);
-  const releaseDir = path.join(distDir, options.component);
 
   await fs.access(inputDir);
   await fs.rm(outputDir, { recursive: true, force: true });
-  await fs.mkdir(poolDir, { recursive: true });
+  await fs.mkdir(outputDir, { recursive: true });
 
   const debFiles = (await fs.readdir(inputDir)).filter((file) => file.endsWith('.deb')).sort();
   if (debFiles.length === 0) {
     throw new Error(`No .deb files found in ${inputDir}`);
   }
 
-  const architectures = new Set();
+  const debsByArchitecture = new Map();
   const packageNamesByArchitecture = new Map();
-  const debFilesByArchitecture = new Map();
   for (const debFile of debFiles) {
     const sourcePath = path.join(inputDir, debFile);
     const architecture = run('dpkg-deb', ['-f', sourcePath, 'Architecture']).trim();
     const packageName = run('dpkg-deb', ['-f', sourcePath, 'Package']).trim();
-    architectures.add(architecture);
-    if (!packageNamesByArchitecture.has(architecture)) {
+    if (!debsByArchitecture.has(architecture)) {
+      debsByArchitecture.set(architecture, []);
       packageNamesByArchitecture.set(architecture, new Set());
     }
+    debsByArchitecture.get(architecture).push(debFile);
     packageNamesByArchitecture.get(architecture).add(packageName);
-    if (!debFilesByArchitecture.has(architecture)) {
-      debFilesByArchitecture.set(architecture, []);
-    }
-    debFilesByArchitecture.get(architecture).push(debFile);
-    await fs.copyFile(sourcePath, path.join(poolDir, debFile));
+    await fs.copyFile(sourcePath, path.join(outputDir, debFile));
   }
+  const architectures = Array.from(debsByArchitecture.keys()).sort();
 
-  const scanRoot = path.join(repoDir, '.scan');
-  const poolPathRelative = path.relative(repoDir, poolDir);
+  // Scan each architecture in isolation and concatenate. Our amd64 and arm64
+  // builds share the same Package name and Version (only Architecture
+  // differs), and dpkg-scanpackages' same-name+version collision guard does
+  // not reliably key on architecture: scanning both together (or with
+  // `-a <arch>`) silently produced EMPTY indexes on some dpkg versions.
+  // Physically separate scan directories make the collision impossible.
+  const scanRoot = path.join(outputDir, '.scan');
+  const chunks = [];
   for (const architecture of architectures) {
-    const architectureDir = path.join(releaseDir, `binary-${architecture}`);
-    await fs.mkdir(architectureDir, { recursive: true });
-    const packagesPath = path.join(architectureDir, 'Packages');
-    // Scan a directory containing ONLY this architecture's .deb files -
-    // never the shared multi-arch pool - even though the pool is where the
-    // files are actually published from (see the Filename rewrite below).
-    // Our amd64 and arm64 builds share the exact same Package name and
-    // Version (only Architecture differs), and dpkg-scanpackages' "two
-    // packages with the same name+version but no --multiversion" collision
-    // guard doesn't reliably key on architecture too - depending on the
-    // dpkg-scanpackages version on the runner, scanning the shared pool with
-    // `-a <arch>` silently produced an EMPTY Packages file for one or both
-    // architectures (confirmed live: the previously "successful" apt-repo
-    // publish deployed 0-byte Packages for amd64 and arm64 both, which is
-    // why `apt install` had nothing to find). Physically isolating each
-    // architecture's .deb(s) before scanning makes the collision structurally
-    // impossible, independent of dpkg-scanpackages' exact version behavior.
     const scanDir = path.join(scanRoot, architecture);
     await fs.mkdir(scanDir, { recursive: true });
-    for (const debFile of debFilesByArchitecture.get(architecture) ?? []) {
-      await fs.link(path.join(poolDir, debFile), path.join(scanDir, debFile));
+    for (const debFile of debsByArchitecture.get(architecture)) {
+      await fs.link(path.join(outputDir, debFile), path.join(scanDir, debFile));
     }
-    const scanPathRelative = path.relative(repoDir, scanDir);
-    let packages = run('dpkg-scanpackages', [scanPathRelative, '/dev/null'], {
-      cwd: repoDir,
-    });
-    // dpkg-scanpackages records Filename as <path-we-gave-it>/<debFile>; point
-    // it back at the real published pool location, not the scratch scan dir
-    // (which gets deleted below, before this ever reaches GitHub Pages).
-    packages = packages
+    const scanPathRelative = path.relative(outputDir, scanDir);
+    // Filename must be relative to the repository root, i.e. the bare name.
+    const packages = run('dpkg-scanpackages', [scanPathRelative, '/dev/null'], { cwd: outputDir })
       .split(`Filename: ${scanPathRelative}/`)
-      .join(`Filename: ${poolPathRelative}/`);
-    for (const packageName of packageNamesByArchitecture.get(architecture) ?? []) {
+      .join('Filename: ./');
+    for (const packageName of packageNamesByArchitecture.get(architecture)) {
       if (!packages.split(/\r?\n/).includes(`Package: ${packageName}`)) {
         throw new Error(`APT index for ${architecture} is missing ${packageName}`);
       }
     }
-    await fs.writeFile(packagesPath, packages);
-    await fs.writeFile(`${packagesPath}.gz`, zlib.gzipSync(Buffer.from(packages), { mtime: 0 }));
+    chunks.push(packages.trimEnd());
   }
   await fs.rm(scanRoot, { recursive: true, force: true });
 
-  const aptFtpArchiveConfig = path.join(repoDir, 'apt-ftparchive.conf');
+  const packages = `${chunks.join('\n\n')}\n`;
+  const packagesPath = path.join(outputDir, 'Packages');
+  await fs.writeFile(packagesPath, packages);
+  await fs.writeFile(`${packagesPath}.gz`, zlib.gzipSync(Buffer.from(packages), { mtime: 0 }));
+
+  // Hash only the index files: running apt-ftparchive over the output dir
+  // would also hash (and list) every ~400 MB .deb.
+  const indexDir = path.join(outputDir, '.index');
+  await fs.mkdir(indexDir);
+  await fs.copyFile(packagesPath, path.join(indexDir, 'Packages'));
+  await fs.copyFile(`${packagesPath}.gz`, path.join(indexDir, 'Packages.gz'));
+  const configPath = path.join(outputDir, 'apt-ftparchive.conf');
   await fs.writeFile(
-    aptFtpArchiveConfig,
+    configPath,
     [
       'APT::FTPArchive::Release {',
       `  Origin "${options.origin}";`,
       `  Label "${options.label}";`,
       `  Suite "${options.suite}";`,
       `  Codename "${options.codename}";`,
-      `  Components "${options.component}";`,
-      `  Architectures "${Array.from(architectures).sort().join(' ')}";`,
+      `  Architectures "${architectures.join(' ')}";`,
       options.description ? `  Description "${options.description}";` : '',
       '};',
       '',
@@ -193,13 +185,13 @@ async function main() {
       .filter(Boolean)
       .join('\n'),
   );
-
-  const releaseOutput = run('apt-ftparchive', ['-c', aptFtpArchiveConfig, 'release', distDir], {
-    cwd: repoDir,
-  });
-  const releasePath = path.join(distDir, 'Release');
-  await fs.writeFile(releasePath, releaseOutput);
-  await fs.unlink(aptFtpArchiveConfig);
+  const releasePath = path.join(outputDir, 'Release');
+  await fs.writeFile(
+    releasePath,
+    run('apt-ftparchive', ['-c', configPath, 'release', indexDir], { cwd: outputDir }),
+  );
+  await fs.rm(indexDir, { recursive: true, force: true });
+  await fs.unlink(configPath);
 
   if (options.gpgKey) {
     const gpgBaseArgs = ['--batch', '--yes', '--pinentry-mode', 'loopback'];
@@ -209,41 +201,19 @@ async function main() {
     if (process.env.APT_GPG_PASSPHRASE) {
       gpgBaseArgs.push('--passphrase', process.env.APT_GPG_PASSPHRASE);
     }
-
-    await fs.writeFile(
-      path.join(distDir, 'InRelease'),
-      run(
-        'gpg',
-        [
-          ...gpgBaseArgs,
-          '--local-user',
-          options.gpgKey,
-          '--clearsign',
-          '--output',
-          '-',
-          releasePath,
-        ],
-        { cwd: repoDir },
-      ),
-    );
-
-    await fs.writeFile(
-      path.join(distDir, 'Release.gpg'),
-      run(
-        'gpg',
-        [
-          ...gpgBaseArgs,
-          '--local-user',
-          options.gpgKey,
-          '--armor',
-          '--detach-sign',
-          '--output',
-          '-',
-          releasePath,
-        ],
-        { cwd: repoDir },
-      ),
-    );
+    const sign = (extra, output) =>
+      fs.writeFile(
+        path.join(outputDir, output),
+        run(
+          'gpg',
+          [...gpgBaseArgs, '--local-user', options.gpgKey, ...extra, '--output', '-', releasePath],
+          {
+            cwd: outputDir,
+          },
+        ),
+      );
+    await sign(['--clearsign'], 'InRelease');
+    await sign(['--armor', '--detach-sign'], 'Release.gpg');
 
     if (options.exportPublicKey) {
       const publicKey = run(
@@ -256,7 +226,7 @@ async function main() {
           '--export',
           options.gpgKey,
         ],
-        { cwd: repoDir },
+        { cwd: outputDir },
       );
       await fs.writeFile(options.exportPublicKey, publicKey);
     }

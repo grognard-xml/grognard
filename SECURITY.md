@@ -21,11 +21,11 @@ verifies both automatically on install. To check manually:
 
 ### Linux packages
 
-The apt repository is signed; apt verifies every download against the
+The apt and pacman repositories are signed; apt and pacman verify every download against the
 archive key (`grognard-archive-key.asc`, attached to each release),
 which is the CI signing subkey of the release key listed below. The
-standalone `.deb` and `.flatpak` files are covered by the checksums and
-attestations below.
+standalone `.deb`, `.tar.gz` (Arch / AUR `grognard-bin`), and `.flatpak`
+files are covered by the checksums and attestations below.
 
 ### Build provenance (all assets)
 

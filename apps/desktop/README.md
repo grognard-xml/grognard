@@ -85,21 +85,22 @@ The `.deb` lands in `apps/desktop/release/` (e.g. `Grognard-linux-0.0.1-arm64.de
 sudo apt install ./apps/desktop/release/Grognard-linux-*.deb
 ```
 
-For GitHub-hosted updates, the release workflow publishes a signed APT repo
-to GitHub Pages. In repository settings, set Pages source to `GitHub Actions`.
-The repository URL will look like:
+For GitHub-hosted updates, `.github/workflows/publish-apt.yml` publishes a
+signed _flat_ APT repository as assets of the rolling `apt-repo` GitHub
+release (Pages is not used: its 1 GB limit cannot hold the packages). The
+base URL is:
 
 ```text
-https://<owner>.github.io/<repo>/apt
+https://github.com/<owner>/<repo>/releases/download/apt-repo
 ```
 
 After the signing key is added once, `apt update` will pick up new versions
 automatically:
 
 ```bash
-curl -fsSL https://<owner>.github.io/<repo>/apt/grognard-archive-key.asc \
+curl -fsSL https://github.com/<owner>/<repo>/releases/download/apt-repo/grognard-archive-key.asc \
   | sudo gpg --dearmor -o /usr/share/keyrings/grognard-archive-key.gpg
-echo "deb [signed-by=/usr/share/keyrings/grognard-archive-key.gpg] https://<owner>.github.io/<repo>/apt stable main" \
+echo "deb [signed-by=/usr/share/keyrings/grognard-archive-key.gpg] https://github.com/<owner>/<repo>/releases/download/apt-repo ./" \
   | sudo tee /etc/apt/sources.list.d/grognard.list
 sudo apt update
 sudo apt install grognard-desktop
@@ -142,14 +143,19 @@ set up yet.
 
 ### Linux (Arch / CachyOS)
 
-For Arch-based systems, use the local PKGBUILD in `packaging/arch/`:
+Release builds attach `Grognard-linux-*-{x64,arm64}.tar.gz` for the AUR-ready
+binary package in [`packaging/arch/grognard-bin`](../../packaging/arch/grognard-bin).
+See [`packaging/arch/README.md`](../../packaging/arch/README.md) for the bump /
+checksum / AUR publish checklist.
+
+For a local build from a git checkout (not AUR):
 
 ```bash
 cd packaging/arch
 makepkg -si
 ```
 
-This produces a native Arch package for the host architecture (`x86_64` or
+That produces a native Arch package for the host architecture (`x86_64` or
 `aarch64`).
 
 ### Windows (NSIS)

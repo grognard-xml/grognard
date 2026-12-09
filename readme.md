@@ -69,17 +69,28 @@ Download the installer for your platform from the [latest release](https://githu
 
 ```bash
 # Add the repository signing key
-wget -qO- https://grognard-xml.github.io/grognard/apt/grognard-archive-key.asc \
+wget -qO- https://github.com/grognard-xml/grognard/releases/download/apt-repo/grognard-archive-key.asc \
   | sudo tee /usr/share/keyrings/grognard.asc > /dev/null
 
 # Add the repository to your sources
-echo "deb [signed-by=/usr/share/keyrings/grognard.asc] https://grognard-xml.github.io/grognard/apt stable main" \
+echo "deb [signed-by=/usr/share/keyrings/grognard.asc] https://github.com/grognard-xml/grognard/releases/download/apt-repo ./" \
   | sudo tee /etc/apt/sources.list.d/grognard.list > /dev/null
 
 # Install and keep updated
 sudo apt update
 sudo apt install grognard-desktop
 ```
+
+**Pacman repository (Arch/CachyOS/Manjaro, x86_64) — updates automatically:**
+
+```bash
+curl -fsSL https://github.com/grognard-xml/grognard/releases/download/arch-repo/setup.sh | sudo sh
+sudo pacman -Syu grognard-bin
+```
+
+The script (read it first: [`packaging/arch/setup-repo.sh`](packaging/arch/setup-repo.sh))
+trusts the same archive key as the apt repository and adds a `[grognard]`
+section to `/etc/pacman.conf`; afterwards `pacman -Syu` keeps the app current.
 
 **Standalone .deb (Debian/Ubuntu):**
 

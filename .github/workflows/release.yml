@@ -83,11 +83,13 @@ jobs:
             sleep $((10 * attempt))
           done
 
-      - name: Upload .deb artifact
+      - name: Upload Linux artifacts
         uses: actions/upload-artifact@v7
         with:
           name: linux-deb-${{ matrix.arch }}
-          path: apps/desktop/release/*.deb
+          path: |
+            apps/desktop/release/*.deb
+            apps/desktop/release/*.tar.gz
           if-no-files-found: error
 
   linux-flatpak:
@@ -611,12 +613,10 @@ jobs:
   # every time - see publish-apt.yml's header comment); call it directly
   # here instead, gated on every build/upload finishing first.
   apt-repo:
-    name: Publish apt repository
+    name: Publish apt and pacman repositories
     needs: publish
     permissions:
       contents: write
-      pages: write
-      id-token: write
     uses: ./.github/workflows/publish-apt.yml
     with:
       release_tag: ${{ inputs.release_tag || github.ref_name }}
