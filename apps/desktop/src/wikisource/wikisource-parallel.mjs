@@ -313,6 +313,8 @@ export function htmlToParallelText(html) {
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<table\b[^>]*class="[^"]*\bmetadata\b[^"]*"[^>]*>[\s\S]*?<\/table>/gi, '')
     .replace(/<div\b[^>]*id="headerContainer"[^>]*>[\s\S]*?<\/div>/gi, '')
+    // `{{header2}}`'s navigation table (previous/next 卷, work title), as on 太平御覽/0010.
+    .replace(/<table\b[^>]*class="[^"]*\bws-header\b[^"]*"[^>]*>[\s\S]*?<\/table>/gi, '')
     .replace(/<div\b[^>]*id="footer"[^>]*>[\s\S]*?<\/div>/gi, '');
 
   const text = withoutNoise
@@ -342,6 +344,27 @@ export function htmlToParallelText(html) {
   );
 }
 
+/**
+ * The `{{header}}` template's section line (its middle cell, after the work title), as heading
+ * rows: 太平御覽/0003 has `天部三` and `日上` (split on an ideographic space), the 部 and the page's only topic, and no `<h2>` at all;
+ * 太平御覽/0004 has just `天部四`, its topics being `<h2>`s. The first part is chapter level, the
+ * rest section level.
+ */
+function headerSectionRows(html) {
+  // `{{header}}` sits in div#headerContainer with a styled cell; `{{header2}}` is a
+  // table.ws-header with a width="50%" cell (太平御覽/0010).
+  const header =
+    html.match(/<div\b[^>]*id="headerContainer"[^>]*>([\s\S]*?)<\/table>/i) ||
+    html.match(/<table\b[^>]*class="[^"]*\bws-header\b[^"]*"[^>]*>([\s\S]*?)<\/table>/i);
+  const cell = header?.[1].match(/<td\b[^>]*width(?::\s*|=")50%[^>]*>([\s\S]*?)<\/td>/i);
+  if (!cell || !/<br\s*\/?>/i.test(cell[1])) return [];
+  const line = htmlToParallelText(cell[1].split(/<br\s*\/?>/i).pop());
+  return line
+    .split(/[\s\u3000]+/)
+    .filter(Boolean)
+    .map((text, index) => ({ kind: 'heading', level: index === 0 ? 'chapter' : 'section', text }));
+}
+
 const HEADING_RE = /<h([2-6])\b([^>]*)>([\s\S]*?)<\/h\1>/gi;
 
 /**
@@ -352,7 +375,7 @@ const HEADING_RE = /<h([2-6])\b([^>]*)>([\s\S]*?)<\/h\1>/gi;
  */
 export function htmlToParallelRows(html) {
   const body = stripDivsByClass(html, ['toc']);
-  const rows = [];
+  const rows = headerSectionRows(html);
   const pushContent = (fragment) => {
     const text = htmlToParallelText(fragment);
     if (text) rows.push({ kind: 'content', text });

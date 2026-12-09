@@ -164,3 +164,25 @@ test('htmlToParallelRows keeps section headings and skips the table of contents'
     { kind: 'content', text: '《書》曰：乃季秋月朔，辰弗集于房。' },
   ]);
 });
+
+test('htmlToParallelRows reads the header section line as headings', () => {
+  // 太平御覽/0003 ({{header}}): the 部 and the page's only topic, no <h2>.
+  const header = `<div id="headerContainer"><table><tbody><tr>
+<td style="width:25%; text-align:left;"><a href="/wiki/x/0002">天部二</a></td>
+<td style="width:50%;"><b><a href="/wiki/x">太平御覽</a></b><br />天部三\u3000日上
+</td></tr></tbody></table></div><p>《易》曰：《離》為日。</p>`;
+  assert.deepEqual(htmlToParallelRows(header), [
+    { kind: 'heading', level: 'chapter', text: '天部三' },
+    { kind: 'heading', level: 'section', text: '日上' },
+    { kind: 'content', text: '《易》曰：《離》為日。' },
+  ]);
+  // 太平御覽/0010 ({{header2}}).
+  const header2 = `<table class="ws-header" cellpadding="0"><tbody><tr>
+<td width="25%" align="left"><a href="/wiki/x/0009">天部九</a></td>
+<td width="50%" align="center"><b><a href="/wiki/x">太平御覽</a></b><br />天部十\u3000雨上
+</td></tr></tbody></table><p>《釋名》曰：雨，羽也。</p>`;
+  assert.deepEqual(
+    htmlToParallelRows(header2).map((row) => row.text),
+    ['天部十', '雨上', '《釋名》曰：雨，羽也。'],
+  );
+});
