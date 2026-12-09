@@ -2,7 +2,10 @@ import fs from 'fs/promises';
 import { existsSync } from 'fs';
 import os from 'os';
 import path from 'path';
-import { scaffoldEntityDatabaseInFolder } from './ensureDefaultEntityDatabase';
+import {
+  isMissingNonDefaultFolder,
+  scaffoldEntityDatabaseInFolder,
+} from './ensureDefaultEntityDatabase';
 
 describe('scaffoldEntityDatabaseInFolder', () => {
   let root = '';
@@ -34,5 +37,28 @@ describe('scaffoldEntityDatabaseInFolder', () => {
     expect(created).toBe(false);
     await expect(fs.readFile(sqlitePath, 'utf-8')).resolves.toBe('restored-placeholder');
     expect(existsSync(path.join(root, 'entities.xml'))).toBe(true);
+  });
+});
+
+describe('isMissingNonDefaultFolder', () => {
+  const none = () => false;
+  const all = () => true;
+
+  it('flags a missing custom folder', () => {
+    expect(
+      isMissingNonDefaultFolder('/Volumes/Drive/entity-database', '/app/entity-database', none),
+    ).toBe(true);
+  });
+
+  it('allows a missing default folder to be recreated', () => {
+    expect(isMissingNonDefaultFolder('/app/entity-database/', '/app/entity-database', none)).toBe(
+      false,
+    );
+  });
+
+  it('allows any folder that exists', () => {
+    expect(
+      isMissingNonDefaultFolder('/Volumes/Drive/entity-database', '/app/entity-database', all),
+    ).toBe(false);
   });
 });

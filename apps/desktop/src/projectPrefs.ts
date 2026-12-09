@@ -166,7 +166,7 @@ const getPrefsPath = () => path.join(app.getPath('userData'), PREFS_FILENAME);
 
 const DEFAULT_ENTITY_DB_DIRNAME = 'entity-database';
 
-const getDefaultEntityDbFolder = () =>
+export const getDefaultEntityDbFolder = () =>
   path.join(app.getPath('userData'), DEFAULT_ENTITY_DB_DIRNAME);
 
 // Windows briefly removes the live prefs file while swapping `.tmp` into

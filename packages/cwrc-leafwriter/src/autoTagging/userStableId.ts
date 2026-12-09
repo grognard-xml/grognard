@@ -26,7 +26,7 @@ export interface UserStableIdResult {
 
 /**
  * Read the user's stable id from `{entityDbFolder}/user-id.txt`, minting and
- * persisting one on first use. A blank/whitespace file is treated as absent and
+ * persisting one on first use (the folder must already exist; see below). A blank/whitespace file is treated as absent and
  * re-minted. When `entityDbFolder` is null (no central folder configured yet),
  * a session-local id is returned without touching disk; the caller should
  * re-run once a folder is set so the id can be persisted there.
@@ -43,8 +43,16 @@ export async function readOrMintUserStableId(
     const existing = (await api.readFile(filePath)).trim();
     if (existing) return { id: existing, minted: false };
   }
+  // Never conjure the central folder itself: a missing folder means a stale
+  // path or an unmounted drive, and minting here would start a second, empty
+  // central database under a brand-new user id (losing every existing link).
+  if (!(await api.pathExists(entityDbFolder))) {
+    throw new Error(
+      `The central entity database folder does not exist: ${entityDbFolder}. ` +
+        `Reconnect it, or choose the folder in Settings > Entity database.`,
+    );
+  }
   const id = generateUserStableId();
-  await api.ensureDirectory(entityDbFolder);
   await api.writeFile(filePath, `${id}\n`);
   return { id, minted: true };
 }
