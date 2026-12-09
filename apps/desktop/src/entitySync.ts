@@ -173,7 +173,19 @@ async function pullPhase(
     const pulled = await client.pull(cursor, pullLimit);
     if (pulled.changes.length > 0) {
       await repo.transaction(async () => {
-        for (const change of pulled.changes) await applyPulledChange(repo, change, result);
+        for (const change of pulled.changes) {
+          try {
+            await applyPulledChange(repo, change, result);
+          } catch (error) {
+            // Name the entity: a bare "FOREIGN KEY constraint failed" from a
+            // 500-change page is otherwise impossible to attribute.
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new Error(
+              `Applying pulled ${change.kind} ${change.centralId} (seq ${change.seq}${change.deleted ? ', deleted' : ''}) failed: ${reason}`,
+              { cause: error },
+            );
+          }
+        }
         cursor = Math.max(cursor, pulled.highSeq);
         await setSyncCursor(repo, cursor);
       });
@@ -200,6 +212,15 @@ async function applyPulledChange(
 ): Promise<void> {
   const localEntity = await repo.getEntity(change.centralId);
   const state = await getSyncState(repo, change.centralId);
+
+  // The server keeps only each entity's latest state, so a database that is
+  // catching up can be sent a tombstone for an entity it never held. There is
+  // nothing to delete, and a sync_state row would violate its foreign key on
+  // the (absent) local entity — so skip it; the cursor still advances.
+  if (change.deleted && !localEntity) {
+    result.pulledApplied += 1;
+    return;
+  }
 
   // Already in sync with this exact version — typically our own just-pushed
   // write coming back on the next pull. Nothing to do; the cursor still

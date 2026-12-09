@@ -287,6 +287,23 @@ describe('runSync', () => {
     expect((await repoB.getEntity('person-a'))!.deletedAt).not.toBeNull();
   });
 
+  it('skips a tombstone for an entity this database never held', async () => {
+    const central = new FakeCentral();
+    central.seed('office-never-seen', {
+      kind: 'office',
+      contentXml: '',
+      contentHash: '',
+      deleted: true,
+    });
+    const repo = await freshRepo();
+
+    const result = await runSync({ repo, client: central });
+
+    expect(result.pulledApplied).toBe(1);
+    expect(await repo.getEntity('office-never-seen')).toBeNull();
+    expect(await getSyncCursor(repo)).toBeGreaterThan(0);
+  });
+
   it('bails out when the abort signal is already set', async () => {
     const central = new FakeCentral();
     const repo = await freshRepo();
