@@ -72,6 +72,11 @@ package() {
   install -d "$pkgdir/opt/$pkgname"
   cp -a apps/desktop/release/linux-unpacked/. "$pkgdir/opt/$pkgname/"
 
+  # Electron aborts unless chrome-sandbox is root-owned mode 4755 (setuid).
+  # cp -a preserves the bit when present; set it explicitly so a stripped
+  # linux-unpacked tree still installs a runnable package.
+  chmod 4755 "$pkgdir/opt/$pkgname/chrome-sandbox"
+
   install -d "$pkgdir/usr/bin"
   ln -s "/opt/$pkgname/grognard-desktop" "$pkgdir/usr/bin/grognard"
 

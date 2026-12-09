@@ -52,6 +52,11 @@ package() {
   install -d "${pkgdir}/opt/grognard-desktop"
   cp -a "${appdir}/." "${pkgdir}/opt/grognard-desktop/"
 
+  # Electron aborts unless chrome-sandbox is root-owned mode 4755 (setuid).
+  # Set it explicitly so a release tarball that lost the bit still installs
+  # a runnable package (pacman restores ownership to root on install).
+  chmod 4755 "${pkgdir}/opt/grognard-desktop/chrome-sandbox"
+
   install -d "${pkgdir}/usr/bin"
   ln -s /opt/grognard-desktop/grognard-desktop "${pkgdir}/usr/bin/grognard"
 

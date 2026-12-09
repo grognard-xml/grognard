@@ -24,6 +24,14 @@ case "$1" in
   *) exit 0 ;;
 esac
 
+# Electron refuses to start unless chrome-sandbox is root-owned mode 4755
+# (setuid helper). The .deb packager sets this in data.tar.gz, but re-apply
+# here so upgrades and any path that dropped the bit still leave a runnable app.
+if [ -f /opt/Grognard/chrome-sandbox ]; then
+  chown root:root /opt/Grognard/chrome-sandbox
+  chmod 4755 /opt/Grognard/chrome-sandbox
+fi
+
 # Honour an explicit opt-out.
 repo_add_once="true"
 if [ -r "$DEFAULTS" ]; then

@@ -100,7 +100,22 @@ async function copyEntry(source, destination) {
 
   await ensureDir(path.dirname(destination));
   await fs.copyFile(source, destination);
+  // Keep only the permission bits (not type bits). Strip setuid/setgid/sticky
+  // here so a build host cannot accidentally ship an unexpected privileged
+  // binary; chrome-sandbox is re-applied explicitly in ensureChromeSandboxSetuid.
   await fs.chmod(destination, stat.mode & 0o777);
+}
+
+/**
+ * Electron aborts on Linux unless chrome-sandbox is root-owned mode 4755
+ * (setuid). Re-apply that after staging — copyEntry strips setuid on purpose.
+ */
+async function ensureChromeSandboxSetuid(rootDir) {
+  const { stdout } = await execFileAsync('find', [rootDir, '-type', 'f', '-name', 'chrome-sandbox']);
+  const files = stdout.split('\n').map((line) => line.trim()).filter(Boolean);
+  for (const file of files) {
+    await fs.chmod(file, 0o4755);
+  }
 }
 
 async function stageMappings(positionals) {
@@ -214,6 +229,7 @@ async function main() {
   await ensureDir(dataDir);
 
   await copyEntry(appStage, dataDir);
+  await ensureChromeSandboxSetuid(dataDir);
 
   const afterInstall = options.get('--after-install');
   if (afterInstall) {
