@@ -104,25 +104,76 @@ async function writeCheckpoint(
   await store.writeProjectGrognardFile(CHECKPOINT_FILE, `${JSON.stringify(checkpoint, null, 2)}\n`);
 }
 
+/** Source entity ids listed in a `bulk-import-proposals.jsonl` file (unparseable rows are ignored). */
+export function proposalSourceIds(jsonl: string): Set<string> {
+  const ids = new Set<string>();
+  for (const row of jsonl.split(/\r?\n/)) {
+    if (!row.trim()) continue;
+    try {
+      const sourceId = (JSON.parse(row) as { sourceId?: unknown }).sourceId;
+      if (typeof sourceId === 'string' && sourceId) ids.add(sourceId);
+    } catch {
+      // skip a malformed row
+    }
+  }
+  return ids;
+}
+
+export interface CountUnlinkedOptions {
+  /**
+   * When given, a mapping whose central entity is missing from this store
+   * (the central database was rebuilt, or the entity was merged away) counts
+   * as unlinked — the catch-up job re-links those, so they must be counted.
+   */
+  centralStore?: Pick<EntityStore, 'sqliteEntityIds'>;
+  /**
+   * Entities already waiting in the proposals list (ambiguous authority
+   * matches). Catch-up cannot resolve these without a human, so they are not
+   * counted — otherwise the catch-up prompt would reappear on every launch.
+   */
+  proposalSourceIds?: ReadonlySet<string>;
+}
+
 /**
- * How many PEDB entities still lack a central mapping for this user.
- * Cheap SQL count — used to decide whether to ask before catch-up sync.
+ * How many PEDB entities still need linking for this user: no central mapping,
+ * or (with `options.centralStore`) a mapping to an entity that no longer
+ * exists, minus entities already parked as proposals.
+ * Used to decide whether to ask before catch-up sync.
  */
 export async function countUnlinkedPedbEntities(
   projectStore: EntityStore,
   userStableId: string,
+  options: CountUnlinkedOptions = {},
 ): Promise<number> {
   if (!(await projectStore.hasSqliteDatabase())) return 0;
-  const counted = await projectStore.sqliteCountUnlinked(userStableId);
-  if (typeof counted === 'number') return counted;
-  // Fallback when the dedicated IPC is unavailable: list ids + mappings.
+  const { centralStore, proposalSourceIds: parked } = options;
+  if (!centralStore && !parked?.size) {
+    const counted = await projectStore.sqliteCountUnlinked(userStableId);
+    if (typeof counted === 'number') return counted;
+  }
   const [ids, mappings] = await Promise.all([
     projectStore.sqliteEntityIds(),
     projectStore.sqliteListAllCentralMappings(userStableId),
   ]);
   if (!ids) return 0;
-  const linked = new Set((mappings ?? []).map((row) => row.projectEntityId));
-  return ids.reduce((count, id) => count + (linked.has(id) ? 0 : 1), 0);
+  let centralIds: Set<string> | null = null;
+  if (centralStore) {
+    try {
+      const listed = await centralStore.sqliteEntityIds();
+      if (listed) centralIds = new Set(listed);
+    } catch {
+      // Cannot verify central — fall back to "has a mapping".
+    }
+  }
+  const mapped = new Map((mappings ?? []).map((row) => [row.projectEntityId, row.centralId]));
+  let count = 0;
+  for (const id of ids) {
+    if (parked?.has(id)) continue;
+    const centralId = mapped.get(id);
+    if (centralId === undefined) count += 1;
+    else if (centralIds && !centralIds.has(centralId)) count += 1;
+  }
+  return count;
 }
 
 /**

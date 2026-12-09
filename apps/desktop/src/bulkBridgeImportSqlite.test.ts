@@ -159,4 +159,41 @@ describe('bulkBridgeImportSqlite', () => {
     await source.close();
     await central.close();
   });
+
+  it('re-links a stale mapping whose central entity no longer exists', async () => {
+    const source = await EntitySqliteRepository.open();
+    const central = await EntitySqliteRepository.open();
+    await seedPerson(central, 'person-central-new', '張衡', [{ type: 'CBDB', value: '9' }]);
+    await seedPerson(source, 'person-source-1', '張衡', [{ type: 'CBDB', value: '9' }]);
+    // Mapped to a central id that is not in this central database at all.
+    await source.setCentralMapping('person-source-1', USER, 'person-central-gone');
+
+    const result = await bulkBridgeImportSqlite({ source, central, userStableId: USER });
+
+    expect(result.matched).toBe(1);
+    expect(await source.getCentralId('person-source-1', USER)).toBe('person-central-new');
+
+    await source.close();
+    await central.close();
+  });
+
+  it('re-links a mapping whose central entity was soft-deleted', async () => {
+    const source = await EntitySqliteRepository.open();
+    const central = await EntitySqliteRepository.open();
+    await seedPerson(central, 'person-central-old', '舊', [{ type: 'CBDB', value: '5' }]);
+    await central.softDeleteEntity('person-central-old');
+    await seedPerson(source, 'person-source-1', '舊', [{ type: 'CBDB', value: '5' }]);
+    await source.setCentralMapping('person-source-1', USER, 'person-central-old');
+
+    const result = await bulkBridgeImportSqlite({ source, central, userStableId: USER });
+
+    // No live authority match remains, so it is minted fresh and re-mapped.
+    expect(result.merged).toBe(1);
+    const mapped = await source.getCentralId('person-source-1', USER);
+    expect(mapped).not.toBe('person-central-old');
+    expect((await central.getEntity(mapped!))?.deletedAt).toBeFalsy();
+
+    await source.close();
+    await central.close();
+  });
 });

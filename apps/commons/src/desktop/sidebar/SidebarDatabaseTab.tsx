@@ -87,6 +87,7 @@ import {
 } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/mapView/PlaceComparisonMap';
 import {
   countUnlinkedPedbEntities,
+  proposalSourceIds,
   synchronizeMirroredProject,
 } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/synchronizedMirror';
 import {
@@ -971,7 +972,16 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
             );
           }
 
-          const unlinked = await countUnlinkedPedbEntities(currentStore, userStableId);
+          // Stale mappings (central entity gone) count as unlinked; entities already
+          // parked as ambiguous proposals do not, or this would re-ask every launch.
+          const proposalsFile = `${resolvedCentralStore.projectGrognardDir}/bulk-import-proposals.jsonl`;
+          const parked = (await api.pathExists(proposalsFile))
+            ? proposalSourceIds(await api.readFile(proposalsFile))
+            : new Set<string>();
+          const unlinked = await countUnlinkedPedbEntities(currentStore, userStableId, {
+            centralStore: resolvedCentralStore,
+            proposalSourceIds: parked,
+          });
           if (unlinked > 0 && !getBulkSyncProgress().active && !catchUpPromptedRef.current) {
             catchUpPromptedRef.current = true;
             const confirmed = window.confirm(

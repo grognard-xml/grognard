@@ -97,7 +97,8 @@ function addToAuthorityIndex(
 /**
  * Import unlinked project entities into the central SQLite database.
  *
- * Already-linked PEDB rows are skipped (steady-state mirror handles those).
+ * Already-linked PEDB rows are skipped (steady-state mirror handles those);
+ * rows whose mapping points at a missing/deleted central entity are re-linked.
  * Unique authority matches are linked; ambiguous matches become proposals;
  * unmatched rows are minted (default) or proposed.
  */
@@ -198,7 +199,15 @@ export async function bulkBridgeImportSqlite(
       lastSourceId = sourceId;
       done += 1;
 
-      if (await source.getCentralId(sourceId, userStableId)) continue;
+      // A mapping only counts while its central entity still exists. One that
+      // points at a missing or deleted entity (the central database was
+      // rebuilt, or the entity was merged away) is stale: fall through and
+      // link or mint again, which overwrites it.
+      const mappedCentralId = await source.getCentralId(sourceId, userStableId);
+      if (mappedCentralId) {
+        const mappedCentral = await central.getEntity(mappedCentralId);
+        if (mappedCentral && !mappedCentral.deletedAt) continue;
+      }
 
       const entity = await source.getEntity(sourceId);
       if (!entity || entity.deletedAt) continue;
