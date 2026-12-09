@@ -30,6 +30,19 @@ describe('teiXPathWalker', () => {
     ]);
   });
 
+  test('findEditorNodeByTeiXPath looks through the .noteWrapper around entity notes (#63)', () => {
+    const doc = document.implementation.createHTMLDocument('');
+    doc.body.innerHTML = `
+      <div _tag="TEI"><div _tag="text"><div _tag="body">
+        <div _tag="p">Main <span class="noteWrapper note hide"><span _tag="note">first note</span></span>
+          text <span class="noteWrapper note"><span _tag="note">second note</span></span></div>
+      </div></div></div>
+    `;
+    const node = findEditorNodeByTeiXPath(doc.body, '/TEI/text/body/p/note[2]');
+    expect(node?.getAttribute('_tag')).toBe('note');
+    expect(node?.textContent).toBe('second note');
+  });
+
   test('findEditorNodeByTeiXPath locates second paragraph', () => {
     const body = createBody();
     const node = findEditorNodeByTeiXPath(body, '/TEI/text/body/p[2]');

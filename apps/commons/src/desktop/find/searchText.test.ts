@@ -1,7 +1,11 @@
 import { setActiveProjectBundle } from '../activeProjectBundle';
 import type { ProjectBundle } from '../projectTypes';
 import type { OpenTab } from '@src/overmind/project/state';
+import { collectXmlFiles } from '../xpath/collectXmlFiles';
+import { resolveTextHitInXml } from './resolveTextHitInXml';
 import { searchText } from './searchText';
+
+jest.mock('../xpath/collectXmlFiles', () => ({ collectXmlFiles: jest.fn() }));
 
 const bundle = {
   config: { version: 1 as const, name: 'test' },
@@ -122,5 +126,42 @@ describe('searchText currentFile scope with translation companions', () => {
     expect(totalMatches).toBe(1);
     expect(results).toHaveLength(1);
     expect(results[0]?.filePath).toBe('/proj/chapter1.fr.translation.xml');
+  });
+});
+
+describe('searchText project scope with open files (#63)', () => {
+  const originalElectronAPI = window.electronAPI;
+
+  afterEach(() => {
+    window.electronAPI = originalElectronAPI;
+  });
+
+  test('an open file is searched as its tab holds it, so result offsets resolve against the tab', async () => {
+    // The Visual editor re-serializes the document, so the open tab and the disk copy differ in
+    // layout. A result click resolves offsets against the tab; disk offsets land elsewhere.
+    const disk =
+      '<TEI>\n  <text>\n    <body>\n      <p>alpha</p>\n      <p>beta</p>\n    </body>\n  </text>\n</TEI>';
+    const tab = '<TEI><text><body><p>alpha</p><p>beta</p></body></text></TEI>';
+    window.electronAPI = {
+      ...originalElectronAPI,
+      readFile: jest.fn(async () => disk),
+    } as unknown as typeof window.electronAPI;
+    jest.mocked(collectXmlFiles).mockResolvedValue(['/proj/chapter1.xml']);
+
+    const { results } = await searchText({
+      activeTabPath: null,
+      openTabs: [{ filePath: '/proj/chapter1.xml', content: tab } as unknown as OpenTab],
+      query: 'beta',
+      rootPath: '/proj',
+      scope: 'project',
+      useRegex: false,
+    });
+
+    const hit = results[0]?.matches[0];
+    expect(hit).toBeDefined();
+    expect(tab.slice(hit!.start, hit!.end)).toBe('beta');
+    expect(resolveTextHitInXml(tab, hit!.start, hit!.end)?.teiXPath).toBe(
+      '/TEI[1]/text[1]/body[1]/p[2]',
+    );
   });
 });

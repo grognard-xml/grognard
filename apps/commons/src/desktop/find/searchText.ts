@@ -102,6 +102,17 @@ export const searchText = async ({
     if (result) results.push(result);
   };
 
+  /** An open file is searched as the editor holds it, not as it is on disk: a result click
+   * resolves offsets against the tab's content (which also tracks the live Visual editor), and
+   * the staleness check fingerprints that same content. Offsets taken from the disk copy point
+   * at the wrong element once the two differ, so the jump silently misses. */
+  const openTabsByPath = new Map(openTabs.map((tab) => [tab.filePath, tab]));
+  const readContentForSearch = async (filePath: string) => {
+    const tab = openTabsByPath.get(filePath);
+    if (tab) return getContentForSearch(tab, activeTabPath, liveVisualContent);
+    return window.electronAPI!.readFile(filePath);
+  };
+
   /** Translation companion files are never open as tabs, so currentFile/openTabs scope has
    * to fetch their content directly rather than relying on the tab list. */
   const addCompanionResults = async (sourcePath: string) => {
@@ -170,7 +181,7 @@ export const searchText = async ({
         matchesDocScope(filePath, docScope),
       );
       for (const filePath of filePaths) {
-        const content = await window.electronAPI.readFile(filePath);
+        const content = await readContentForSearch(filePath);
         addResult(buildFileResult(filePath, content, trimmed, useRegex, ignoreCase));
       }
     } else if (scope === 'custom') {
@@ -189,7 +200,7 @@ export const searchText = async ({
         matchesDocScope(filePath, docScope),
       );
       for (const filePath of filePaths) {
-        const content = await window.electronAPI.readFile(filePath);
+        const content = await readContentForSearch(filePath);
         addResult(buildFileResult(filePath, content, trimmed, useRegex, ignoreCase));
       }
     }

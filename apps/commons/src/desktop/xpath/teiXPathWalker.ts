@@ -32,11 +32,18 @@ export const parseTeiXPathSegments = (xpath: string): TeiSegment[] => {
     });
 };
 
-const tagChildren = (parent: Element, tag: string): Element[] => {
-  return Array.from(parent.children).filter(
-    (el): el is Element =>
-      el.nodeType === Node.ELEMENT_NODE && matchesTeiTag(el.getAttribute('_tag'), tag),
+/**
+ * The TEI children of `parent`, in order. Entity notes sit inside an untagged `.noteWrapper`
+ * span/div the editor adds for folding; that wrapper has no TEI counterpart, so look through it
+ * or the note (and every hit inside it) is unreachable.
+ */
+const teiChildElements = (parent: Element): Element[] =>
+  Array.from(parent.children).flatMap((el) =>
+    !el.hasAttribute('_tag') && el.classList.contains('noteWrapper') ? teiChildElements(el) : [el],
   );
+
+const tagChildren = (parent: Element, tag: string): Element[] => {
+  return teiChildElements(parent).filter((el) => matchesTeiTag(el.getAttribute('_tag'), tag));
 };
 
 const findRootCandidate = (body: HTMLElement, tag: string, index: number): Element | null => {
