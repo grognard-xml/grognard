@@ -1,9 +1,10 @@
 [Desktop Entry]
 Name=Grognard
-Comment=Desktop XML editor
+Comment=Desktop XML editor for digital humanities
 Exec=/usr/bin/grognard %U
 Icon=grognard-desktop
 Terminal=false
 Type=Application
 Categories=Office;TextEditor;Development;
 StartupNotify=true
+StartupWMClass=Grognard

@@ -1,0 +1,66 @@
+# Maintainer: Daniel Patrick Morgan <daniel.morgan@college-de-france.fr>
+#
+# Binary package that installs the official Linux tar.gz from GitHub Releases.
+# This is the AUR submission recipe. Keep it in sync with each tagged release:
+#
+#   packaging/arch/bump_version.mjs 0.1.1-beta.11
+#   packaging/arch/bump_version.mjs 0.1.1-beta.11 --checksums
+#
+# Then push packaging/arch/grognard-bin/{PKGBUILD,.SRCINFO} to the AUR clone.
+#
+# For a local build from a git checkout (not AUR), see ../PKGBUILD.
+
+pkgname=grognard-bin
+pkgver=0.1.1beta.11
+pkgrel=1
+# pkgver cannot contain "-": 0.1.1beta.11 here is the tag v0.1.1-beta.11.
+_upver=$(printf '%s' "$pkgver" | sed -E 's/(rc|alpha|beta)/-\1/')
+pkgdesc='Grognard — desktop XML editor (prebuilt)'
+arch=('x86_64')
+url='https://github.com/grognard-xml/grognard'
+license=('AGPL-3.0-only')
+depends=(
+  'gtk3'
+  'libnotify'
+  'nss'
+  'libxss'
+  'libxtst'
+  'xdg-utils'
+  'at-spi2-core'
+  'util-linux-libs'
+  'libsecret'
+  'hicolor-icon-theme'
+  'gtk-update-icon-cache'
+  'desktop-file-utils'
+)
+provides=('grognard-desktop')
+conflicts=('grognard-desktop')
+# Bundled Electron and python-build-standalone must not be stripped.
+options=('!strip')
+_raw="https://raw.githubusercontent.com/grognard-xml/grognard/v${_upver}"
+source=("LICENSE-${pkgver}::${_raw}/LICENSE"
+        "grognard.desktop::${_raw}/packaging/arch/grognard.desktop")
+source_x86_64=("${url}/releases/download/v${_upver}/Grognard-linux-${_upver}-x64.tar.gz")
+sha256sums=(
+            'SKIP'
+            'SKIP')
+sha256sums_x86_64=(
+                   'SKIP')
+
+package() {
+  local appdir="${srcdir}/Grognard-linux-${_upver}-x64"
+  install -d "${pkgdir}/opt/grognard-desktop"
+  cp -a "${appdir}/." "${pkgdir}/opt/grognard-desktop/"
+
+  install -d "${pkgdir}/usr/bin"
+  ln -s /opt/grognard-desktop/grognard-desktop "${pkgdir}/usr/bin/grognard"
+
+  install -Dm644 "${srcdir}/grognard.desktop" \
+    "${pkgdir}/usr/share/applications/grognard-desktop.desktop"
+
+  install -Dm644 "${appdir}/resources/branding/icon.png" \
+    "${pkgdir}/usr/share/icons/hicolor/512x512/apps/grognard-desktop.png"
+
+  install -Dm644 "${srcdir}/LICENSE-${pkgver}" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

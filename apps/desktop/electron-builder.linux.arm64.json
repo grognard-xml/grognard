@@ -6,6 +6,10 @@
       {
         "target": "deb",
         "arch": "arm64"
+      },
+      {
+        "target": "tar.gz",
+        "arch": "arm64"
       }
     ],
     "icon": "icons",

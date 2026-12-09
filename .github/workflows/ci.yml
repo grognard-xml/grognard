@@ -104,11 +104,13 @@ jobs:
             sleep $((10 * attempt))
           done
 
-      - name: Upload .deb artifact
+      - name: Upload Linux artifacts
         uses: actions/upload-artifact@v7
         with:
           name: linux-deb-${{ matrix.arch }}
-          path: apps/desktop/release/*.deb
+          path: |
+            apps/desktop/release/*.deb
+            apps/desktop/release/*.tar.gz
           if-no-files-found: error
 
   desktop-flatpak:

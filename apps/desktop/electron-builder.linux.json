@@ -2,7 +2,7 @@
   "extends": "./electron-builder.base.json",
   "artifactName": "Grognard-linux-${version}-${arch}.${ext}",
   "linux": {
-    "target": ["deb"],
+    "target": ["deb", "tar.gz"],
     "icon": "icons",
     "category": "Office",
     "syncDesktopName": true,

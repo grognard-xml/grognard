@@ -1,10 +1,17 @@
+# Maintainer: Daniel Patrick Morgan <daniel.morgan@college-de-france.fr>
+#
+# Local-only PKGBUILD: builds from the surrounding git checkout.
+# This is NOT an AUR submission recipe (empty source=(), rsync of the tree).
+#
+# For AUR / yay / paru, use packaging/arch/grognard-bin instead.
+
 pkgname=grognard-desktop
-pkgver=0.0.1
+pkgver=0.1.1beta.11
 pkgrel=1
-pkgdesc="Grognard — desktop XML editor"
-arch=('x86_64' 'aarch64')
-url="https://github.com/grognard-xml/grognard"
-license=('GPL2')
+pkgdesc='Grognard — desktop XML editor (local source build)'
+arch=('x86_64')
+url='https://github.com/grognard-xml/grognard'
+license=('AGPL-3.0-only')
 # The bundled Electron binary and python-build-standalone interpreter are
 # prebuilt third-party artifacts, not compiled by this package. Running
 # binutils `strip` over them corrupts glibc symbol versioning on the Python
@@ -30,6 +37,8 @@ makedepends=(
   'npm'
   'rsync'
 )
+provides=('grognard-desktop')
+conflicts=('grognard-bin')
 source=()
 sha256sums=()
 
@@ -45,6 +54,9 @@ prepare() {
     --exclude 'packaging/arch/src' \
     --exclude 'packaging/arch/pkg' \
     --exclude 'packaging/arch/*.pkg.tar.*' \
+    --exclude 'packaging/arch/grognard-bin/src' \
+    --exclude 'packaging/arch/grognard-bin/pkg' \
+    --exclude 'packaging/arch/grognard-bin/*.pkg.tar.*' \
     "$startdir/../../" "$srcdir/source/"
 }
 
@@ -63,6 +75,10 @@ package() {
   install -d "$pkgdir/usr/bin"
   ln -s "/opt/$pkgname/grognard-desktop" "$pkgdir/usr/bin/grognard"
 
-  install -Dm644 packaging/arch/grognard.desktop "$pkgdir/usr/share/applications/$pkgname.desktop"
-  install -Dm644 apps/desktop/resources/branding/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/$pkgname.png"
+  install -Dm644 packaging/arch/grognard.desktop \
+    "$pkgdir/usr/share/applications/$pkgname.desktop"
+  install -Dm644 apps/desktop/resources/branding/icon.png \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/$pkgname.png"
+  install -Dm644 LICENSE \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
