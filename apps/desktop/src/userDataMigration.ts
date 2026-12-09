@@ -16,7 +16,15 @@
  * startup.
  */
 import { app } from 'electron';
-import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 /** Electron's `app.getName()` before the Grognard rename. */
@@ -103,9 +111,12 @@ export const migrateLegacyUserData = (): void => {
       },
     });
 
+    const rewritten = rewriteLegacyPaths(currentDir, legacyDir);
+
     recordMarker(currentDir, {
       ok: true,
       migrated: true,
+      rewrittenPathsIn: rewritten,
       from: legacyDir,
       at: new Date().toISOString(),
       skipped,
@@ -124,6 +135,48 @@ export const migrateLegacyUserData = (): void => {
     console.error('[userDataMigration] failed to import legacy profile:', error);
   }
 };
+
+/**
+ * Settings files store absolute paths (e.g. `entityDbFolder`). The profile was
+ * copied, so any path into the legacy directory must now point at the copy —
+ * otherwise the app keeps using the legacy location, and recreates it from
+ * scratch (with a fresh user id and an empty database) if the user deletes it.
+ *
+ * Only top-level `*.json` files are touched, and only exact occurrences of the
+ * legacy directory path followed by a path separator or the closing quote.
+ * Returns the names of the files that changed.
+ */
+export function rewriteLegacyPaths(currentDir: string, legacyDir: string): string[] {
+  const changed: string[] = [];
+  const quote = (value: string) => JSON.stringify(value).slice(1, -1);
+  const from = quote(legacyDir);
+  const to = quote(currentDir);
+  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // The legacy path must end at a separator or the closing quote, so a sibling
+  // such as "<legacy> copy" is left alone.
+  const pattern = new RegExp(`${escapeRegExp(from)}(?=${escapeRegExp(quote(path.sep))}|")`, 'g');
+  let names: string[];
+  try {
+    names = readdirSync(currentDir).filter((name) => name.endsWith('.json'));
+  } catch {
+    return changed;
+  }
+  for (const name of names) {
+    const file = path.join(currentDir, name);
+    try {
+      if (name === MARKER_FILENAME || !statSync(file).isFile()) continue;
+      const before = readFileSync(file, 'utf8');
+      const after = before.replace(pattern, to);
+      if (after === before) continue;
+      JSON.parse(after); // never leave a settings file unparseable
+      writeFileSync(file, after);
+      changed.push(name);
+    } catch {
+      // leave this file as it was
+    }
+  }
+  return changed;
+}
 
 function recordMarker(dir: string, payload: Record<string, unknown>): void {
   try {

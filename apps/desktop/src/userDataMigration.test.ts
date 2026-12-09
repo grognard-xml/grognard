@@ -40,6 +40,39 @@ const readMarker = async () =>
   JSON.parse(await fs.readFile(path.join(userDataDir, MARKER), 'utf8'));
 
 describe('migrateLegacyUserData', () => {
+  it('rewrites absolute paths that point into the legacy profile', async () => {
+    const legacy = path.join(appDataDir, LEGACY);
+    await seedLegacy({
+      'project-prefs.json': JSON.stringify({
+        entityDbFolder: path.join(legacy, 'entity-database'),
+        lastProjectFile: '/Users/me/Project/grognard.project.json',
+        lookalike: `${legacy} copy/entity-database`,
+      }),
+      'plugin-api-state.json': JSON.stringify({
+        centralEntitiesFolder: path.join(legacy, 'entity-database'),
+      }),
+    });
+
+    migrateLegacyUserData();
+
+    const prefs = JSON.parse(
+      await fs.readFile(path.join(userDataDir, 'project-prefs.json'), 'utf8'),
+    );
+    expect(prefs.entityDbFolder).toBe(path.join(userDataDir, 'entity-database'));
+    expect(prefs.lastProjectFile).toBe('/Users/me/Project/grognard.project.json');
+    expect(prefs.lookalike).toBe(`${legacy} copy/entity-database`);
+    const state = JSON.parse(
+      await fs.readFile(path.join(userDataDir, 'plugin-api-state.json'), 'utf8'),
+    );
+    expect(state.centralEntitiesFolder).toBe(path.join(userDataDir, 'entity-database'));
+    expect((await readMarker()).rewrittenPathsIn.sort()).toEqual([
+      'plugin-api-state.json',
+      'project-prefs.json',
+    ]);
+    // The legacy profile itself is untouched.
+    expect(await fs.readFile(path.join(legacy, 'project-prefs.json'), 'utf8')).toContain(legacy);
+  });
+
   it('copies the legacy profile into the new userData dir', async () => {
     await seedLegacy({
       'project-prefs.json': '{"recent":[]}',
