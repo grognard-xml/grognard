@@ -111,8 +111,17 @@ async function copyEntry(source, destination) {
  * (setuid). Re-apply that after staging — copyEntry strips setuid on purpose.
  */
 async function ensureChromeSandboxSetuid(rootDir) {
-  const { stdout } = await execFileAsync('find', [rootDir, '-type', 'f', '-name', 'chrome-sandbox']);
-  const files = stdout.split('\n').map((line) => line.trim()).filter(Boolean);
+  const { stdout } = await execFileAsync('find', [
+    rootDir,
+    '-type',
+    'f',
+    '-name',
+    'chrome-sandbox',
+  ]);
+  const files = stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
   for (const file of files) {
     await fs.chmod(file, 0o4755);
   }
