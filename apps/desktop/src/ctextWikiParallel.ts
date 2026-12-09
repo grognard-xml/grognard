@@ -9,6 +9,8 @@ export interface CtextWikiParallelResult {
   section?: string;
   rowId?: string;
   rowIds?: string[];
+  /** ctext: the page's rows in order, section headings included (see #60). */
+  rows?: { kind: 'heading' | 'content'; text: string }[];
   sections?: { id: string; slug: string; title: string; rowCount: number }[];
 }
 

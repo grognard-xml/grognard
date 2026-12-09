@@ -20,6 +20,8 @@ export type ParallelUrlFetchResponse = ParallelUrlFetchResult & {
   section?: string;
   rowId?: string;
   rowIds?: string[];
+  /** ctext: the page's rows in order, section headings included (see #60). */
+  rows?: { kind: 'heading' | 'content'; text: string }[];
   sections?: { id: string; slug: string; title: string; rowCount: number }[];
   chapters?: { id: string; title: string; text: string }[];
 };
@@ -48,6 +50,7 @@ export const fetchParallelFromUrl = async (
       section: result.section,
       rowId: result.rowId,
       rowIds: result.rowIds,
+      rows: result.rows,
       sections: result.sections,
     };
   }

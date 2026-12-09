@@ -125,6 +125,8 @@ interface ParallelSource {
   kind?: 'file' | 'paste' | 'ctext' | 'wikisource' | 'url' | 'daozang' | 'folder-reference';
   url?: string;
   chapters?: { id: string; title: string; text: string }[];
+  /** ctext rows in page order, headings included, so the transfer can add their `<head>`s. */
+  rows?: { kind: 'heading' | 'content'; text: string }[];
 }
 
 interface AlignedParagraphMatch {
@@ -522,6 +524,7 @@ export const KanripoImportDialog = ({
         text: source.text,
         kind: source.kind ?? '',
         chapters: source.chapters,
+        rows: source.rows,
       })),
     })) as ParallelPunctPayload;
   };
@@ -591,6 +594,10 @@ export const KanripoImportDialog = ({
           chapters:
             'chapters' in result && Array.isArray(result.chapters)
               ? (result.chapters as ParallelSource['chapters'])
+              : undefined,
+          rows:
+            'rows' in result && Array.isArray(result.rows)
+              ? (result.rows as ParallelSource['rows'])
               : undefined,
         },
       ]);

@@ -1293,3 +1293,7 @@ The last step of an import (and `finalize_body` run over a file already in the p
 
 - Clicking a project-wide find result often opened the file without reaching the hit, or highlighted other text a little earlier in the document. Results carried character offsets into the text they were found in, but the jump read them against different text: unopened files were searched on disk, while opening one rewrites it (schema paths made absolute, header normalised), and open files hold the editor's re-serialised XML. Open files are now searched as their tab holds them, and when the text a click lands in still differs from the text searched, the jump finds the same match again (the nth hit in that file) instead of reusing stale offsets.
 - Hits inside entity notes could not be reached at all, because the editor wraps those notes in a folding element the jump did not look through. It now does.
+
+### Punctuation transfer adds ctext section headings
+
+- A ctext wiki parallel's section headings were fetched but thrown away, so after a punctuation transfer the juan had no heading where ctext shows one. The fetch now keeps the page's rows with their headings, and the transfer inserts each as a `<head>` before the paragraph it introduces (only at a paragraph boundary, and never twice when the juan already has that heading). Needs the updated Kanripo import plugin.
