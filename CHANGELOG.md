@@ -1328,3 +1328,8 @@ The last step of an import (and `finalize_body` run over a file already in the p
 - Names keep their language tag, so Japanese names are drawn with Japanese glyph shapes and Tibetan names with a Tibetan font and enough line height for stacked letters. Lists use 、 when every value is Chinese or Japanese (kana-only names included), the shad when every value is Tibetan, and a comma otherwise. The Tibetan separator is provisional until a reader of Tibetan confirms it.
 - Authority IDs open their public page: Wikidata, CBDB, DILA, VIAF, and now BDRC and NDL name authorities. Others stay plain text.
 - Name types now have Japanese and Traditional Chinese labels, and "Romanization" and "Translation" are labelled in every interface language.
+
+### Entity database: each authority ID stored once
+
+- A record could list the same Wikidata or VIAF ID twice, once bare (`Q13544596`) and once as a web address (`http://www.wikidata.org/entity/Q13544596`), and the Database window showed both. The older XML entity database stored most IDs both ways, and importing it into the current database kept both; creating an entity, merging two entities, and saving a place's source entries could add a second spelling too. Every one of these now stores a Wikidata ID as its Q-number and a VIAF ID as its number, and keeps one row per ID.
+- Existing databases are cleaned up the first time this version opens them: duplicate IDs in a record are merged into one, keeping an active one where there is a choice, with any place date ranges carried over. Changed records are marked as changed, so the cleanup reaches synced copies. After this, older versions of Grognard can no longer open the database; update every computer that opens a synced database.
