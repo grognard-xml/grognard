@@ -3,6 +3,7 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
@@ -280,6 +281,7 @@ export const KanripoImportDialog = ({
     punctuateOnly ? 'parallel' : 'as-is',
   );
   const [alignMode, setAlignMode] = useState<ParallelAlignMode>('tape');
+  const [splitForHeadings, setSplitForHeadings] = useState(false);
   const [sources, setSources] = useState<ParallelSource[]>([]);
   const [pasteDraft, setPasteDraft] = useState('');
   const [pasteCount, setPasteCount] = useState(0);
@@ -523,6 +525,7 @@ export const KanripoImportDialog = ({
       op: 'parallel_punct',
       mode: alignMode,
       body_xml: bodyXml,
+      split_paragraphs: splitForHeadings,
       used_chapter_ids: chapterIdsUsed ?? usedChapterIds,
       sources: sourceList.map((source) => ({
         id: source.id,
@@ -928,6 +931,7 @@ export const KanripoImportDialog = ({
       normalize,
       punctMode,
       alignMode,
+      splitParagraphsForHeadings: splitForHeadings,
       sources: sources.map((source) => ({
         id: source.id,
         label: source.label,
@@ -935,6 +939,7 @@ export const KanripoImportDialog = ({
         kind: source.kind,
         url: source.url,
         chapters: source.chapters,
+        rows: source.rows,
       })),
       alignedJuanSources,
       alignedMatches,
@@ -1477,6 +1482,17 @@ export const KanripoImportDialog = ({
           />
         </RadioGroup>
       </FormControl>
+      <FormControlLabel
+        sx={{ mb: 2, display: 'flex' }}
+        disabled={busy}
+        control={
+          <Checkbox
+            checked={splitForHeadings}
+            onChange={(event) => setSplitForHeadings(event.target.checked)}
+          />
+        }
+        label="Split paragraphs to place headings that start mid-paragraph"
+      />
       <Typography variant="body2" sx={{ mb: 1 }}>
         Parallel URL (ctext wiki, Wikisource, or other)
       </Typography>

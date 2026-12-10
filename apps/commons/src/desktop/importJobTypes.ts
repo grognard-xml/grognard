@@ -39,6 +39,8 @@ export interface ImportJobParallelSource {
   text: string;
   kind?: string;
   url?: string;
+  /** ctext: the page's headings and running text in order, for the transfer's `<head>`s (#60). */
+  rows?: { kind: 'heading' | 'content'; text: string }[];
   /** Wikisource: each 卷's headings and running text in order, for the transfer's `<head>`s (#60). */
   chapters?: {
     id: string;
@@ -90,6 +92,8 @@ export interface KanripoImportJobOptions {
   normalize: 'off' | 'dpm';
   punctMode: 'as-is' | 'parallel' | 'ai';
   alignMode: 'tape' | 'segmented';
+  /** Place a parallel heading whose section starts mid-paragraph by splitting that paragraph. */
+  splitParagraphsForHeadings?: boolean;
   sources: ImportJobParallelSource[];
   /** Pre-confirmed folder-reference alignment (dialog already asked the user). */
   alignedJuanSources?: Record<string, ImportJobParallelSource[]>;
