@@ -185,4 +185,11 @@ test('htmlToParallelRows reads the header section line as headings', () => {
     htmlToParallelRows(header2).map((row) => row.text),
     ['天部十', '雨上', '《釋名》曰：雨，羽也。'],
   );
+  // 太平御覽/0141: the 卷 joined to the 部 by a full-width dot is dropped.
+  const withJuan = header.replace('天部三\u3000日上', '卷一百四十一．皇親部七');
+  assert.deepEqual(htmlToParallelRows(withJuan)[0], {
+    kind: 'heading',
+    level: 'chapter',
+    text: '皇親部七',
+  });
 });

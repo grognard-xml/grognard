@@ -359,11 +359,15 @@ function headerSectionRows(html) {
   const cell = header?.[1].match(/<td\b[^>]*width(?::\s*|=")50%[^>]*>([\s\S]*?)<\/td>/i);
   if (!cell || !/<br\s*\/?>/i.test(cell[1])) return [];
   const line = htmlToParallelText(cell[1].split(/<br\s*\/?>/i).pop());
+  // From 卷100 or so 太平御覽 writes the 卷 in front, joined by a full-width dot
+  // (`卷一百四十一．皇親部七`): the 卷 is not a heading, the juan's own title line says it.
   return line
-    .split(/[\s\u3000]+/)
-    .filter(Boolean)
+    .split(/[\s\u3000．・·]+/)
+    .filter((part) => part && !JUAN_LABEL_RE.test(part))
     .map((text, index) => ({ kind: 'heading', level: index === 0 ? 'chapter' : 'section', text }));
 }
+
+const JUAN_LABEL_RE = /^卷[\d〇零一二三四五六七八九十百千]+[上中下]?$/;
 
 const HEADING_RE = /<h([2-6])\b([^>]*)>([\s\S]*?)<\/h\1>/gi;
 
