@@ -43,6 +43,12 @@ class SchemaManager {
    * @member {Document}
    */
   schemaXML: XMLDocument | null = null;
+  private schemaIndex: {
+    schemaXML: XMLDocument;
+    defines: Map<string, Element[]>;
+    elements: Map<string, Element[]>;
+    canContainText: Map<string, boolean>;
+  } | null = null;
   rng: string | null = null;
 
   /**
@@ -301,6 +307,52 @@ class SchemaManager {
    */
   canTagContainText(tag: string) {
     if (tag === this.getRoot()) return false;
+    if (!this.schemaXML) return this.computeCanTagContainText(tag);
+
+    // Called for every element on every document load; uncached, it walked
+    // the whole schema DOM each time (~250 ms per load on tei_all).
+    const index = this.getSchemaIndex(this.schemaXML);
+    let canContainText = index.canContainText.get(tag);
+    if (canContainText === undefined) {
+      canContainText = this.computeCanTagContainText(tag, index);
+      index.canContainText.set(tag, canContainText);
+    }
+    return canContainText;
+  }
+
+  /**
+   * Name → nodes lookups for <define> and <element>, plus memoized
+   * canTagContainText answers. Rebuilt whenever schemaXML is a different
+   * document, so a schema switch can never read stale entries.
+   */
+  private getSchemaIndex(schemaXML: XMLDocument) {
+    if (this.schemaIndex?.schemaXML === schemaXML) return this.schemaIndex;
+
+    const defines = new Map<string, Element[]>();
+    const elements = new Map<string, Element[]>();
+    // Same matching as the jQuery selectors this replaces.
+    for (const el of schemaXML.querySelectorAll('define[name], element[name]')) {
+      const name = el.getAttribute('name');
+      if (!name) continue;
+      const map = el.localName === 'define' ? defines : elements;
+      const list = map.get(name);
+      if (list) list.push(el);
+      else map.set(name, [el]);
+    }
+
+    this.schemaIndex = { schemaXML, defines, elements, canContainText: new Map() };
+    return this.schemaIndex;
+  }
+
+  private computeCanTagContainText(
+    tag: string,
+    index?: { defines: Map<string, Element[]>; elements: Map<string, Element[]> },
+  ) {
+    const findDefine = (name: string) =>
+      index
+        ? $(index.defines.get(name) ?? [])
+        : //@ts-expect-error
+          $('define[name="' + name + '"]', this.schemaXML);
 
     /**
      * @param currEl The element that's currently being processed
@@ -335,7 +387,7 @@ class SchemaManager {
           //@ts-expect-error
           defHits[name] = true;
           //@ts-expect-error
-          const def = $('define[name="' + name + '"]', this.schemaXML);
+          const def = findDefine(name);
           //@ts-expect-error
           return checkForText(def, defHits, level + 1, status);
         }
@@ -347,8 +399,10 @@ class SchemaManager {
       const localData = localStorage[`cwrc.${tag}.text`];
       if (localData) return localData === 'true';
     }
-    //@ts-expect-error
-    const element = $(`element[name="${tag}"]`, this.schemaXML);
+    const element = index
+      ? $(index.elements.get(tag) ?? [])
+      : //@ts-expect-error
+        $(`element[name="${tag}"]`, this.schemaXML);
     const defHits = {};
     const level = 0;
     const status = { canContainText: false }; // needs to be an object so change is visible outside of checkForText
@@ -902,6 +956,9 @@ class SchemaManager {
     //load CSS
     // if (loadCss === true) this.loadSchemaCSS(schemaEntry.id);
     this.loadSchemaCSS(css);
+
+    // loadIncludes may have changed schemaXML in place.
+    this.schemaIndex = null;
 
     //Process schema (UI/CSS/schemaJSON for the editor)
     await this.processSchema();
