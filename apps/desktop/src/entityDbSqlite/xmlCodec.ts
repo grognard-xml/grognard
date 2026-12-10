@@ -1,5 +1,10 @@
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { getDatabaseId } from '../../../../packages/cwrc-leafwriter/src/autoTagging/entities';
+import {
+  authorityDedupeKey,
+  canonicalizeAuthorityType,
+  normalizeAuthorityValue,
+} from './authorityValues';
 import type { EntityDbBackend } from './backend';
 import {
   EntitySqliteRepository,
@@ -333,6 +338,40 @@ export async function importEntitiesXml(
 
         let fragmentOrdinal = 0;
         let importedNameCount = 0;
+        // One row per authority id within the entity, however it is spelled in
+        // the file (Q42, http://www.wikidata.org/entity/Q42). An active copy
+        // wins over a rejected or withdrawn one.
+        const authorityRows = new Map<string, { rowId: number; status: string }>();
+        const upsertAuthority = async (
+          rawType: string,
+          rawValue: string,
+          prov: { origin: string; source: string | null; status: string },
+          at: string,
+        ): Promise<number> => {
+          const type = canonicalizeAuthorityType(rawType);
+          const value = normalizeAuthorityValue(type, rawValue);
+          const key = authorityDedupeKey(type, value);
+          const existing = authorityRows.get(key);
+          if (existing) {
+            if (prov.status === 'active' && existing.status !== 'active') {
+              await db.run(
+                `UPDATE entity_authorities SET status = 'active', origin = ?, source = ? WHERE id = ?`,
+                [prov.origin, prov.source, existing.rowId],
+              );
+              existing.status = 'active';
+            }
+            return existing.rowId;
+          }
+          const result = await db.run(
+            `INSERT INTO entity_authorities
+              (entity_id, authority_type, authority_value, origin, source, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [id, type, value, prov.origin, prov.source, prov.status, at, at],
+          );
+          const rowId = Number(result.lastInsertRowid);
+          authorityRows.set(key, { rowId, status: prov.status });
+          return rowId;
+        };
         for (const child of childElements(item)) {
           const childName = localName(child);
           const childText = text(child);
@@ -415,13 +454,7 @@ export async function importEntitiesXml(
           if (childName === 'sourceEntry' && kind === 'place') {
             const source = child.getAttribute('source') || 'unknown';
             const authId = child.getAttribute('authId') || '';
-            const result = await db.run(
-              `INSERT INTO entity_authorities
-                (entity_id, authority_type, authority_value, origin, source, status, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-              [id, source, authId, p.origin, p.source, p.status, childNow, childNow],
-            );
-            const authorityId = Number(result.lastInsertRowid);
+            const authorityId = await upsertAuthority(source, authId, p, childNow);
             for (const dateEl of childElements(child)) {
               if (localName(dateEl) !== 'date') continue;
               const fromRaw = dateEl.getAttribute('from');
@@ -457,21 +490,7 @@ export async function importEntitiesXml(
             continue;
           }
           if (childName === 'idno' && child.getAttribute('type') !== 'grognard-entity-database') {
-            await db.run(
-              `INSERT INTO entity_authorities
-                (entity_id, authority_type, authority_value, origin, source, status, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-              [
-                id,
-                child.getAttribute('type') || 'unknown',
-                childText,
-                p.origin,
-                p.source,
-                p.status,
-                childNow,
-                childNow,
-              ],
-            );
+            await upsertAuthority(child.getAttribute('type') || 'unknown', childText, p, childNow);
             report.authoritiesImported += 1;
             continue;
           }

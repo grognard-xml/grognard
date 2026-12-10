@@ -8,7 +8,7 @@
 
 import type { EntityDbBackend } from './backend';
 
-export const ENTITY_DB_SCHEMA_VERSION = 14;
+export const ENTITY_DB_SCHEMA_VERSION = 15;
 
 const migration1 = `
 CREATE TABLE IF NOT EXISTS entities (
@@ -652,6 +652,136 @@ CREATE TABLE IF NOT EXISTS place_storage_mode (
 );
 `;
 
+/**
+ * One row per authority id. Some write paths (entity creation, merges, the XML
+ * import, place source entries) stored ids as given, so an entity could hold
+ * `Wikidata` `Q13544596` and `wikidata` `http://www.wikidata.org/entity/Q13544596`
+ * side by side. Applies the rules of `authorityValues.ts` to existing rows:
+ *
+ * - Group an entity's rows by lower-cased type and normalized value (Wikidata:
+ *   the trailing Q-id; VIAF: the trailing number; others: the trimmed value).
+ * - Keep one row per group: an active one if any, else rejected, else
+ *   withdrawn; lowest id first. Place date ranges move to the kept row, and
+ *   identical ranges are then dropped. Provenance and tombstone rows of the
+ *   removed rows go too.
+ * - Store the kept rows with the canonical type casing and normalized value.
+ * - Bump the revision of every changed entity so sync carries the change.
+ *
+ * Safe to replay: a second run finds nothing to change. Work tables are
+ * ordinary tables dropped at the end, not TEMP, so a network backend that runs
+ * statements on separate connections still sees them.
+ */
+const migration15 = `
+DROP TABLE IF EXISTS migration15_authority_keys;
+DROP TABLE IF EXISTS migration15_authority_drops;
+
+CREATE TABLE migration15_authority_keys AS
+WITH base AS (
+  SELECT id, entity_id, status, authority_type, authority_value,
+         lower(trim(authority_type)) AS t,
+         trim(authority_value) AS v,
+         rtrim(trim(authority_value), '/') AS vs
+  FROM entity_authorities
+  WHERE lower(trim(authority_type)) <> 'grognard-central'
+), after_slash AS (
+  SELECT *, replace(vs, rtrim(vs, replace(vs, '/', '')), '') AS s1 FROM base
+), after_colon AS (
+  SELECT *, upper(replace(s1, rtrim(s1, replace(s1, ':', '')), '')) AS q FROM after_slash
+)
+SELECT id, entity_id, status, t, authority_type, authority_value,
+  CASE
+    WHEN t = 'wikidata' AND q GLOB 'Q[0-9]*' AND substr(q, 2) NOT GLOB '*[^0-9]*' THEN q
+    WHEN t = 'viaf' AND s1 <> '' AND s1 NOT GLOB '*[^0-9]*' THEN s1
+    ELSE v
+  END AS k,
+  CASE t
+    WHEN 'wikidata' THEN 'Wikidata'
+    WHEN 'viaf' THEN 'VIAF'
+    WHEN 'cbdb' THEN 'CBDB'
+    WHEN 'dila' THEN 'DILA'
+    WHEN 'geonames' THEN 'Geonames'
+    WHEN 'getty' THEN 'Getty'
+    WHEN 'gnd' THEN 'GND'
+    WHEN 'norbert' THEN 'NORBERT'
+    WHEN 'ndl' THEN 'NDL'
+    ELSE trim(authority_type)
+  END AS canonical_type
+FROM after_colon;
+
+CREATE INDEX migration15_authority_keys_group_idx
+  ON migration15_authority_keys(entity_id, t, k);
+
+CREATE TABLE migration15_authority_drops AS
+SELECT k1.id AS drop_id, k1.entity_id AS entity_id,
+  (SELECT k2.id FROM migration15_authority_keys k2
+     WHERE k2.entity_id = k1.entity_id AND k2.t = k1.t AND k2.k = k1.k
+     ORDER BY CASE k2.status WHEN 'active' THEN 0 WHEN 'rejected' THEN 1 ELSE 2 END, k2.id
+     LIMIT 1) AS keep_id
+FROM migration15_authority_keys k1
+WHERE EXISTS (
+  SELECT 1 FROM migration15_authority_keys k3
+  WHERE k3.entity_id = k1.entity_id AND k3.t = k1.t AND k3.k = k1.k AND k3.id <> k1.id
+);
+DELETE FROM migration15_authority_drops WHERE drop_id = keep_id;
+
+UPDATE entities
+SET revision = revision + 1,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id IN (SELECT entity_id FROM migration15_authority_drops)
+   OR id IN (
+     SELECT k.entity_id FROM migration15_authority_keys k
+     JOIN entity_authorities ea ON ea.id = k.id
+     WHERE ea.authority_value <> k.k OR ea.authority_type <> k.canonical_type
+   );
+
+UPDATE place_authority_dates
+SET authority_id = (
+      SELECT keep_id FROM migration15_authority_drops
+      WHERE drop_id = place_authority_dates.authority_id
+    ),
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE authority_id IN (SELECT drop_id FROM migration15_authority_drops);
+
+DELETE FROM place_authority_dates
+WHERE authority_id IN (SELECT keep_id FROM migration15_authority_drops)
+  AND EXISTS (
+    SELECT 1 FROM place_authority_dates d2
+    WHERE d2.authority_id = place_authority_dates.authority_id
+      AND d2.id < place_authority_dates.id
+      AND d2.from_year IS place_authority_dates.from_year
+      AND d2.to_year IS place_authority_dates.to_year
+      AND d2.label IS place_authority_dates.label
+  );
+
+DELETE FROM entity_provenance
+WHERE table_name = 'entity_authorities'
+  AND row_id IN (SELECT drop_id FROM migration15_authority_drops);
+DELETE FROM entity_tombstones
+WHERE table_name = 'entity_authorities'
+  AND row_id IN (SELECT drop_id FROM migration15_authority_drops);
+
+DELETE FROM entity_authorities
+WHERE id IN (SELECT drop_id FROM migration15_authority_drops);
+
+UPDATE entity_authorities
+SET authority_value = (
+      SELECT k FROM migration15_authority_keys WHERE migration15_authority_keys.id = entity_authorities.id
+    ),
+    authority_type = (
+      SELECT canonical_type FROM migration15_authority_keys
+      WHERE migration15_authority_keys.id = entity_authorities.id
+    ),
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id IN (
+  SELECT k.id FROM migration15_authority_keys k
+  JOIN entity_authorities ea ON ea.id = k.id
+  WHERE ea.authority_value <> k.k OR ea.authority_type <> k.canonical_type
+);
+
+DROP TABLE migration15_authority_drops;
+DROP TABLE migration15_authority_keys;
+`;
+
 /** Exported for tests that need to seed a database at a specific pre-migration schema version. */
 export const migrations: Record<number, string> = {
   1: migration1,
@@ -668,6 +798,7 @@ export const migrations: Record<number, string> = {
   12: migration12,
   13: migration13,
   14: migration14,
+  15: migration15,
 };
 
 /**

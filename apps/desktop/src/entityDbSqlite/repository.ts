@@ -8,6 +8,11 @@ import type { EntityDbBackend } from './backend';
 import { type EntityDbConnectionInput, openBackendForConnection } from './openBackend';
 import { cleanEntityName } from '../../../../packages/cwrc-leafwriter/src/autoTagging/titleMarks';
 import { applyEntityDbMigrations } from './schema';
+import {
+  authorityDedupeKey,
+  canonicalizeAuthorityType,
+  normalizeAuthorityValue,
+} from './authorityValues';
 
 export type SqliteEntityKind = 'person' | 'place' | 'work' | 'office' | 'org' | 'thing';
 export type SqliteValueOrigin = 'user' | 'authority' | 'xml';
@@ -531,36 +536,6 @@ function nowIso(): string {
 function isoYearString(year: number): string {
   const abs = String(Math.abs(year)).padStart(4, '0');
   return year < 0 ? `-${abs}` : abs;
-}
-
-function normalizeAuthorityValue(type: string, value: string): string {
-  const trimmed = value.trim();
-  if (/^wikidata$/i.test(type)) {
-    const match = trimmed.match(/(Q\d+)\s*$/i);
-    if (match) return match[1]!.toUpperCase();
-  }
-  if (/^viaf$/i.test(type)) {
-    const match = trimmed.match(/(\d+)\s*\/?\s*$/);
-    if (match) return match[1]!;
-  }
-  return trimmed;
-}
-
-/** Store authority types with the conventional casing used in TEI idnos. */
-function canonicalizeAuthorityType(type: string): string {
-  const trimmed = type.trim();
-  const known: Record<string, string> = {
-    wikidata: 'Wikidata',
-    viaf: 'VIAF',
-    cbdb: 'CBDB',
-    dila: 'DILA',
-    geonames: 'Geonames',
-    getty: 'Getty',
-    gnd: 'GND',
-    norbert: 'NORBERT',
-    ndl: 'NDL',
-  };
-  return known[trimmed.toLowerCase()] ?? trimmed;
 }
 
 function parseAssertionKey(
@@ -1303,10 +1278,15 @@ export class EntitySqliteRepository {
           await insertName(input.givenName.trim(), 'given', false, null, 'user', null);
         }
       }
+      const seenAuthorities = new Set<string>();
       for (const authority of input.authorities ?? []) {
-        const type = authority.type.trim();
-        const value = authority.value.trim();
+        const type = canonicalizeAuthorityType(authority.type);
+        const value = normalizeAuthorityValue(type, authority.value);
         if (!type || !value) continue;
+        // The same id written two ways (Q42 and its entity URL) is one row.
+        const key = authorityDedupeKey(type, value);
+        if (seenAuthorities.has(key)) continue;
+        seenAuthorities.add(key);
         await this.activeBackend.run(
           `INSERT INTO entity_authorities
                (entity_id, authority_type, authority_value, origin, source, status, created_at, updated_at)
@@ -1716,18 +1696,21 @@ export class EntitySqliteRepository {
           origin: SqliteValueOrigin;
           source: string | null;
         }[]) {
-          const normalized = normalizeAuthorityValue(authority.type, authority.value);
+          // Case-insensitive type and normalized value, so `wikidata` +
+          // `http://www.wikidata.org/entity/Q1` matches the kept `Wikidata` + `Q1`.
+          const type = canonicalizeAuthorityType(authority.type);
+          const normalized = normalizeAuthorityValue(type, authority.value);
           const existing = (await this.activeBackend.all(
             `SELECT id, authority_value, status FROM entity_authorities
-               WHERE entity_id = ? AND authority_type = ?`,
-            [keepId, authority.type],
+               WHERE entity_id = ? AND lower(authority_type) = lower(?)`,
+            [keepId, type],
           )) as {
             id: number;
             authority_value: string;
             status: string;
           }[];
           const match = existing.find(
-            (row) => normalizeAuthorityValue(authority.type, row.authority_value) === normalized,
+            (row) => normalizeAuthorityValue(type, row.authority_value) === normalized,
           );
           if (match) {
             if (match.status !== 'active') {
@@ -1735,7 +1718,7 @@ export class EntitySqliteRepository {
                 `UPDATE entity_authorities
                    SET authority_value = ?, status = 'active', origin = ?, source = ?, updated_at = ?
                    WHERE id = ?`,
-                [authority.value, authority.origin, authority.source, now, match.id],
+                [normalized, authority.origin, authority.source, now, match.id],
               );
             }
           } else {
@@ -1743,15 +1726,7 @@ export class EntitySqliteRepository {
               `INSERT INTO entity_authorities
                    (entity_id, authority_type, authority_value, origin, source, status, created_at, updated_at)
                  VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
-              [
-                keepId,
-                authority.type,
-                authority.value,
-                authority.origin,
-                authority.source,
-                now,
-                now,
-              ],
+              [keepId, type, normalized, authority.origin, authority.source, now, now],
             );
           }
         }
@@ -4653,9 +4628,9 @@ export class EntitySqliteRepository {
         dates: { from?: number | null; to?: number | null; label?: string | null }[] | undefined,
       ) => {
         const type = canonicalizeAuthorityType(source);
-        const value = authId.trim();
+        const value = normalizeAuthorityValue(type, authId);
         if (!type || !value) return;
-        const normalized = normalizeAuthorityValue(type, value);
+        const normalized = value;
         const rows = (await this.activeBackend.all(
           `SELECT id, authority_value FROM entity_authorities
              WHERE entity_id = ? AND lower(authority_type) = lower(?)`,
