@@ -1347,3 +1347,12 @@ The last step of an import (and `finalize_body` run over a file already in the p
 - The file tabs are hidden in the title bar while the Database window is open, since they belong to the editor. They come back when you return to the editor.
 - A thin vertical line now separates the table, the record card, and the notes column.
 - Authority chips have even spacing on both sides: the database icon no longer touches the chip's left edge.
+
+### Database window: edit a record in place
+
+- **Edit** on the record card (or `Cmd/Ctrl+E`) turns it into a compact form: primary name, romanization, every name type, dates, description, and work type or subtype. Each field saves itself when you leave it or press Enter; Escape puts back the value from before you started. A small note shows Saving… and Saved. Nationalities, places of origin, roles, noble titles, and authors are shown but not yet editable.
+- `Cmd/Ctrl+Z` in a field you have not changed undoes the last saved field of this record; press it again to redo. In a field you are typing in, it is the field's own undo. `Cmd/Ctrl+Up` and `Down` move to the previous or next record from the list or the form. Enter, Escape, and these shortcuts do nothing while a Chinese or Japanese input method is composing.
+- Years accept full-width digits and the forms people type in Chinese and Japanese: 276年, 前221, 公元前221年, or 221 BCE. Anything else is refused with a message instead of clearing the date. Work dates and floruit dates can now be BCE, and existing BCE dates stay BCE when you edit them.
+- Clearing a name removes only that name, never the primary name or the same text under another type. Changing a courtesy name keeps where it came from. When a rename lands on a name the record already has, the authority's copy is kept, and a name from an authority that you remove is remembered as removed, so a later harvest does not add it back.
+- Names in the form keep their language, so Japanese and Tibetan are drawn in the right fonts, and the inputs are tall enough for Tibetan stacks. Language names in the translation picker, and the work-date qualifiers (not before, not after, ca.), are translated.
+- The sidebar's name, romanization, and description now save when you leave them, and Enter saves them. Save appears only while authority assertions are waiting; otherwise the button reads Close. Escape in the description restores it without closing the dialog, and a failed save is reported.
