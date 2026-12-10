@@ -355,7 +355,9 @@
         "saved_fixes_one": "Saved {{count}} fix",
         "saved_fixes_other": "Saved {{count}} fixes",
         "left_review_discarded_one": "Left review — discarded {{count}} unsaved accept",
-        "left_review_discarded_other": "Left review — discarded {{count}} unsaved accepts"
+        "left_review_discarded_other": "Left review — discarded {{count}} unsaved accepts",
+        "unnamed": "(unnamed)",
+        "select_entity": "Select an entity"
       },
       "correction": {
         "title": "Correction",
@@ -999,7 +1001,9 @@
             "temple": "Temple name (廟號)",
             "dharma": "Dharma name",
             "pen": "Pen name",
-            "variant": "Variant"
+            "variant": "Variant",
+            "romanization": "Romanization",
+            "translation": "Translation"
           },
           "add_name_placeholder": "Alternative name",
           "add_title_placeholder": "Alternative title",

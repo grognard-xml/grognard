@@ -302,10 +302,10 @@ export const familyAndGivenOf = (
   return { family: null, given: short };
 };
 
-type PrecisionBase = 'b' | 'd' | 'fl' | 'active' | 'active_to';
+export type PrecisionBase = 'b' | 'd' | 'fl' | 'active' | 'active_to';
 
 /** Parses Grognard's stored `DatePrecision` string (entityOps.ts) into a base marker + circa flag. */
-const parsePrecision = (raw: string): { base: PrecisionBase; circa: boolean } | null => {
+export const parsePrecision = (raw: string): { base: PrecisionBase; circa: boolean } | null => {
   switch (raw) {
     case 'b.':
       return { base: 'b', circa: false };
@@ -346,7 +346,7 @@ const wordForBase = (base: PrecisionBase, settings: DateFormatSettings): string 
 };
 
 /** Localizes a stored precision marker; an unrecognized string is passed through rather than dropped. */
-const localizePrecision = (
+export const localizePrecision = (
   raw: string | null,
   fallbackBase: PrecisionBase,
   settings: DateFormatSettings,
@@ -367,7 +367,7 @@ const localizePrecision = (
  * `eraDisplay`. `eraDisplay` otherwise controls whether CE/BCE labels are
  * shown at all for astronomical (signed) numbering.
  */
-const formatYearValue = (isoYear: number, settings: DateFormatSettings): string => {
+export const formatYearValue = (isoYear: number, settings: DateFormatSettings): string => {
   if (isoYear > 0) {
     return settings.eraDisplay === 'always' ? `${isoYear} ${settings.ceLabel}` : String(isoYear);
   }

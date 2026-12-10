@@ -1,0 +1,338 @@
+import RoomIcon from '@mui/icons-material/Room';
+import Box from '@mui/material/Box';
+import Chip from '@mui/material/Chip';
+import IconButton from '@mui/material/IconButton';
+import Stack from '@mui/material/Stack';
+import Tooltip from '@mui/material/Tooltip';
+import Typography from '@mui/material/Typography';
+import { Fragment, memo, useEffect, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { SourceBadges } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/SourceBadges';
+import type { EntitySummary } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/entityOps';
+import { openExternalUrl } from '../../../../../packages/cwrc-leafwriter/src/utilities/DOM';
+import { TIBETAN_EDITOR_FONT_FAMILY } from '../../../../../packages/cwrc-leafwriter/src/utilities/tibetanEditorFonts';
+import { authorityLookupUrl } from '../entityDb/authorityLinks';
+import {
+  joinReadingValues,
+  readingDateFormatFor,
+  readingDateLine,
+  readingDescription,
+  readingNameLines,
+  readingNobleTitles,
+  readingPrimaryName,
+  readingRomanizedName,
+  readingSeparator,
+  readingSubtitle,
+  type ReadingDateFormat,
+  type ReadingName,
+} from './readingCard';
+
+const SIDEBAR = 'LWC.desktop.sidebar.database';
+const WINDOW = 'LWC.desktop.database_window';
+
+/**
+ * Japanese text keeps Japanese glyph shapes: the app-wide stack puts the
+ * Chinese 'Grognard Han' face first for every ideograph. Lato first keeps
+ * Latin letters as elsewhere in the app.
+ */
+const JAPANESE_FONT_FAMILY =
+  "Lato, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic', YuGothic, 'Noto Sans JP', 'Noto Sans CJK JP', Meiryo, sans-serif";
+
+/**
+ * Script rules for names tagged with `lang`. Romanized tags (`ja-Latn`,
+ * `bo-Latn`) keep the normal stack. Tibetan stacks need a taller line.
+ * Untagged Tibetan still renders: the Tibetan stack is the root's fallback.
+ */
+const CARD_SX = {
+  width: '100%',
+  maxWidth: 720,
+  fontFamily: (theme: { typography: { fontFamily?: string } }) =>
+    `${theme.typography.fontFamily ?? 'sans-serif'}, ${TIBETAN_EDITOR_FONT_FAMILY}`,
+  '& :lang(bo):not(:lang(bo-Latn))': {
+    fontFamily: TIBETAN_EDITOR_FONT_FAMILY,
+    lineHeight: 1.7,
+  },
+  '& :lang(ja):not(:lang(ja-Latn))': { fontFamily: JAPANESE_FONT_FAMILY },
+} as const;
+
+const DATE_FORMAT_EVENT = 'desktop:translation-policy-changed';
+const DATE_FORMAT_STORAGE_PREFIX = 'grognard.translationPolicy.dateFormat';
+
+/**
+ * The date format for the interface language, read from storage once and
+ * again only when the settings change (in this window or, through the
+ * `storage` event, in another one).
+ */
+function useReadingDateFormat(lang: string): ReadingDateFormat {
+  const [format, setFormat] = useState(() => readingDateFormatFor(lang));
+  useEffect(() => {
+    const refresh = () => setFormat(readingDateFormatFor(lang));
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith(DATE_FORMAT_STORAGE_PREFIX)) refresh();
+    };
+    refresh();
+    window.addEventListener(DATE_FORMAT_EVENT, refresh);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(DATE_FORMAT_EVENT, refresh);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [lang]);
+  return format;
+}
+
+/** Names joined with the separator their scripts call for, each keeping its own `lang`. */
+function NameList({ values }: { values: ReadingName[] }) {
+  const separator = readingSeparator(values.map((value) => value.text));
+  return (
+    <>
+      {values.map((value, index) => (
+        <Fragment key={value.text}>
+          {index > 0 && separator}
+          <span lang={value.lang ?? undefined}>{value.text}</span>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+const WORK_TYPES = new Set(['book', 'chapter', 'poem', 'painting', 'object']);
+
+const filled = (values: string[]): string[] => values.map((value) => value.trim()).filter(Boolean);
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Box>
+      <Typography
+        variant="body2"
+        component="h3"
+        color="text.secondary"
+        sx={{ fontWeight: 600, mt: 2, mb: 0.5 }}
+      >
+        {title}
+      </Typography>
+      {children}
+    </Box>
+  );
+}
+
+function ValueLine({ children }: { children: ReactNode }) {
+  return (
+    <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>
+      {children}
+    </Typography>
+  );
+}
+
+/**
+ * Consultation layout for the selected entity. Empty sections are omitted.
+ * The merge queue keeps EntityCompareCard; this is a separate presentation.
+ */
+export const EntityReadingCard = memo(function EntityReadingCard({
+  entity,
+  onOpenMap,
+}: {
+  entity: EntitySummary;
+  onOpenMap?: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const dateFormat = useReadingDateFormat(i18n.resolvedLanguage ?? i18n.language);
+  const dateLine = readingDateLine(entity, dateFormat);
+  const subtitle = readingSubtitle(entity, dateLine);
+  const names = readingNameLines(entity);
+  const description = readingDescription(entity);
+  const nationalities = filled(entity.nationalities);
+  const origins = filled(entity.placesOfOrigin);
+  const roles = filled(entity.roles);
+  const titles = readingNobleTitles(entity);
+  const authors = entity.authors.map((author) => author.name.trim()).filter(Boolean);
+  const adminLevel = entity.adminLevel?.level?.trim() || null;
+  const location = entity.location;
+  const primaryName = readingPrimaryName(entity);
+  const romanized = readingRomanizedName(entity);
+
+  return (
+    <Box sx={CARD_SX}>
+      <Stack direction="row" spacing={1.5} alignItems="baseline" flexWrap="wrap" useFlexGap>
+        <Typography
+          variant="h4"
+          component="h2"
+          lang={primaryName?.lang ?? undefined}
+          sx={{ fontWeight: 500, lineHeight: 1.25, letterSpacing: 0 }}
+        >
+          {primaryName?.text ?? t(`${WINDOW}.unnamed`)}
+        </Typography>
+        {romanized && (
+          <Typography
+            variant="h6"
+            component="span"
+            color="text.secondary"
+            lang={romanized.lang ?? undefined}
+            sx={{ fontWeight: 400 }}
+          >
+            {romanized.text}
+          </Typography>
+        )}
+      </Stack>
+
+      {subtitle && (
+        <Typography variant="body1" color="text.secondary" sx={{ mt: 0.5 }}>
+          {subtitle}
+        </Typography>
+      )}
+
+      {(entity.projectKey || entity.centralKey) && (
+        <Box sx={{ mt: 0.5 }}>
+          {entity.projectKey && (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ fontFamily: 'monospace', display: 'block' }}
+            >
+              {t(`${SIDEBAR}.project_key`)}: {entity.projectKey}
+            </Typography>
+          )}
+          {entity.centralKey && (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ fontFamily: 'monospace', display: 'block' }}
+            >
+              {t(`${SIDEBAR}.central_key`)}: {entity.centralKey}
+            </Typography>
+          )}
+        </Box>
+      )}
+
+      {entity.authorities.length > 0 && (
+        <Stack direction="row" flexWrap="wrap" gap={0.5} sx={{ mt: 1.5 }}>
+          {entity.authorities.map((auth, index) => {
+            const url = authorityLookupUrl(auth);
+            return (
+              <Chip
+                key={`${auth.type}-${auth.value}-${index}`}
+                size="small"
+                variant="outlined"
+                icon={<SourceBadges label={auth.type} compact />}
+                label={auth.value}
+                clickable={Boolean(url)}
+                onClick={
+                  url
+                    ? () => {
+                        openExternalUrl(url);
+                      }
+                    : undefined
+                }
+              />
+            );
+          })}
+        </Stack>
+      )}
+
+      {names.length > 0 && (
+        <Section title={t(`${SIDEBAR}.names_heading`)}>
+          <Stack spacing={0.5}>
+            {names.map((line) => (
+              <Box
+                key={line.type}
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: 'max-content minmax(0, 1fr)',
+                  columnGap: 2,
+                  alignItems: 'baseline',
+                }}
+              >
+                <Typography variant="body2" color="text.secondary">
+                  {t(`${SIDEBAR}.name_types.${line.type}`)}
+                </Typography>
+                <Typography variant="body1">
+                  <NameList values={line.values} />
+                </Typography>
+              </Box>
+            ))}
+          </Stack>
+        </Section>
+      )}
+
+      {description && (
+        <Section title={t(`${SIDEBAR}.one_line_description`)}>
+          <ValueLine>{description}</ValueLine>
+        </Section>
+      )}
+
+      {entity.kind === 'person' && nationalities.length > 0 && (
+        <Section title={t(`${SIDEBAR}.nationality`)}>
+          <ValueLine>{joinReadingValues(nationalities)}</ValueLine>
+        </Section>
+      )}
+
+      {entity.kind === 'person' && origins.length > 0 && (
+        <Section title={t(`${SIDEBAR}.place_of_origin`)}>
+          <ValueLine>{joinReadingValues(origins)}</ValueLine>
+        </Section>
+      )}
+
+      {entity.kind === 'person' && roles.length > 0 && (
+        <Section title={t(`${SIDEBAR}.roles_heading`)}>
+          <ValueLine>{joinReadingValues(roles)}</ValueLine>
+        </Section>
+      )}
+
+      {entity.kind === 'person' && titles.length > 0 && (
+        <Section title={t(`${SIDEBAR}.noble_titles_heading`)}>
+          <ValueLine>{joinReadingValues(titles)}</ValueLine>
+        </Section>
+      )}
+
+      {entity.kind === 'work' && authors.length > 0 && (
+        <Section title={t(`${SIDEBAR}.authors`)}>
+          <ValueLine>{joinReadingValues(authors)}</ValueLine>
+        </Section>
+      )}
+
+      {entity.kind === 'work' && entity.workType && (
+        <Section title={t(`${SIDEBAR}.work_type`)}>
+          <ValueLine>
+            {WORK_TYPES.has(entity.workType)
+              ? t(`${SIDEBAR}.work_type_${entity.workType}`)
+              : entity.workType}
+          </ValueLine>
+        </Section>
+      )}
+
+      {entity.kind === 'place' && adminLevel && (
+        <Section title={t(`${SIDEBAR}.admin_level_heading`)}>
+          <ValueLine>{adminLevel}</ValueLine>
+        </Section>
+      )}
+
+      {entity.kind === 'place' && location && (
+        <Section title={t(`${SIDEBAR}.coordinates_heading`)}>
+          <Stack direction="row" spacing={0.5} alignItems="center">
+            <Typography variant="body1">
+              {`${location.lat.toFixed(4)}, ${location.lon.toFixed(4)}`}
+            </Typography>
+            {location.source && <SourceBadges label={location.source} compact />}
+            {onOpenMap && (
+              <Tooltip title={t(`${SIDEBAR}.show_on_map`)}>
+                <IconButton
+                  size="small"
+                  aria-label={t(`${SIDEBAR}.show_on_map`)}
+                  onClick={onOpenMap}
+                >
+                  <RoomIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
+          </Stack>
+        </Section>
+      )}
+
+      {entity.kind === 'thing' && entity.subtype?.trim() && (
+        <Section title={t(`${SIDEBAR}.subtype_filter`)}>
+          <ValueLine>{entity.subtype.trim()}</ValueLine>
+        </Section>
+      )}
+    </Box>
+  );
+});

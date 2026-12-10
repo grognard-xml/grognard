@@ -435,7 +435,9 @@
             "temple": "Tempelname (廟號)",
             "dharma": "Dharma-Name",
             "pen": "Pseudonym",
-            "variant": "Variante"
+            "variant": "Variante",
+            "romanization": "Umschrift",
+            "translation": "Übersetzung"
           },
           "add_name_placeholder": "Alternativer Name",
           "add_title_placeholder": "Alternativer Titel",
@@ -493,7 +495,8 @@
           },
           "merge_group_unavailable": "Diese Duplikatgruppe kann nicht zusammengeführt werden: Einige Entitäten sind nicht in der aktuellen Datenbankliste enthalten.",
           "accept_proposals_added_one": "{{count}} Entität zur zentralen Datenbank hinzugefügt.",
-          "accept_proposals_added_other": "{{count}} Entitäten zur zentralen Datenbank hinzugefügt."
+          "accept_proposals_added_other": "{{count}} Entitäten zur zentralen Datenbank hinzugefügt.",
+          "subtype_filter": "Untertyp"
         },
         "find": {
           "find_label": "Suchen",
@@ -605,7 +608,9 @@
         "saved_fixes_one": "{{count}} Korrektur gespeichert",
         "saved_fixes_other": "{{count}} Korrekturen gespeichert",
         "left_review_discarded_one": "Review verlassen — {{count}} nicht gespeicherte Annahme verworfen",
-        "left_review_discarded_other": "Review verlassen — {{count}} nicht gespeicherte Annahmen verworfen"
+        "left_review_discarded_other": "Review verlassen — {{count}} nicht gespeicherte Annahmen verworfen",
+        "unnamed": "(ohne Namen)",
+        "select_entity": "Eintrag auswählen"
       },
       "correction": {
         "title": "Korrektur",

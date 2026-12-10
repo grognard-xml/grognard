@@ -37,7 +37,8 @@ export const shouldAppendChinesePart = (parts: MentionRenderPart[], surface: str
 const astronomicalToHistorical = (isoYear: number): number =>
   isoYear <= 0 ? 1 - isoYear : isoYear;
 
-const formatCjkYear = (isoYear: number, settings: DateFormatSettings): string => {
+/** A year in CJK typography: traditional counting, 前 before 1 CE, no suffix. */
+export const formatCjkYear = (isoYear: number, settings: DateFormatSettings): string => {
   const display = astronomicalToHistorical(isoYear);
   const bce = isoYear <= 0;
   const prefix = bce ? (settings.bcePrefix ?? '前') : '';

@@ -1,10 +1,10 @@
 # Database window: read, edit, curate
 
-**Status (2026-12-10):** Draft. **Phase 1 (browse chrome) is done.** Active redesign of the shipped Database window. The window already lists, searches, and displays entities (V0–V4 in [entity-database-viewer-planning.md](entity-database-viewer-planning.md)). This doc is about how that window should feel in daily scholarly use. Companion to [entity-fast-entry-planning.md](entity-fast-entry-planning.md) (spreadsheet-style bulk edit; deferred to phase 7 here).
+**Status (2026-12-10):** Draft. **Phases 1 (browse chrome) and 2 (reading card) are done.** Active redesign of the shipped Database window. The window already lists, searches, and displays entities (V0–V4 in [entity-database-viewer-planning.md](entity-database-viewer-planning.md)). This doc is about how that window should feel in daily scholarly use. Companion to [entity-fast-entry-planning.md](entity-fast-entry-planning.md) (spreadsheet-style bulk edit; deferred to phase 7 here).
 
 ## 1. Why this doc exists
 
-The Database window is the place to consult a person, place, text, or other entity outside the XML editor. Phase 1 moved maintenance into the Issues review and turned the entity list into a compact table. The record itself is still a comparison card: every field is present, empty fields show an em dash, and sections sit in bordered accordions.
+The Database window is the place to consult a person, place, text, or other entity outside the XML editor. Phase 1 moved maintenance into the Issues review and turned the entity list into a compact table. Phase 2 replaces the open record with a reading card: empty sections are hidden, date qualifiers are kept, and authority ids that have a public page open outward. The merge queue still uses the comparison card.
 
 Two activities are different, and they need different presentations of the same record:
 
@@ -53,15 +53,11 @@ Shift-click and Command-click multi-select already work. That selection is what 
 
 ### 3.3 Centre card
 
-`EntityCompareCard` was built for side-by-side merge review: every field visible, differences highlighted. Detail mode reuses it as the reading view. Consequences:
+The open record is `EntityReadingCard`. It is a separate presentation from `EntityCompareCard`, which the Issues queue still uses for side-by-side review (em dashes, highlights, and accordions stay there).
 
-- Names, noble titles, and roles are outlined accordions.
-- Description is a bordered fieldset.
-- Empty fields render an em dash instead of disappearing.
-- Dates are `startYear–endYear` only. Qualifiers stored on the record (`fl.`, `ca.`, `not before`, `not after`, and the sidebar's birth qualifiers) are dropped.
-- Other names are chips such as `景純 (courtesy)`. The type vocabulary itself is already canonical (`nameTypes.ts`: courtesy, art, posthumous, temple, dharma, pen, romanization, and others).
-- Authority ids are chips. They do not open CBDB, Wikidata, or the other sources.
-- Project key and central key are shown in monospace. Those keys are what corpus `@key` values point at. The card does not list the passages.
+The reading card shows a large primary name, romanization, and one subtitle: the date line, then the first nationality for a person. Empty sections are absent. Every other name is a labelled line (`name_types` strings such as “Courtesy name (字)”): family and given names, romanizations after the first, and untyped names under “unclassified”. Each name keeps its `lang`, so Japanese names get Japanese glyph shapes and Tibetan names a Tibetan font and a taller line. Lists use 、 when every value is Chinese or Japanese, the shad when every value is Tibetan (provisional, pending review by a reader of Tibetan), and a comma otherwise.
+
+Birth, death, and floruit qualifiers come from the same active assertions the sidebar edits. Dates follow the project's date-format settings for the interface language (`dateFormatSettings`), so Chinese and Japanese read 前551～前479年 and 生於約276年. Tibetan has no date-format bucket yet and uses the English one. Authority chips call `authorityLookupUrl` and `openExternalUrl`; an id with no public page stays plain text. Project and central keys are captions. The card does not list corpus passages.
 
 ### 3.4 Search
 
@@ -123,6 +119,8 @@ Do 1–3 before adding fields or a new curation workspace. Phase 3 is ahead of t
 **Done when.** A person row is about one line tall and can show dates in their own column. Dragging a divider changes column width. Opening a record does not show Backfill and Auto-clean beside it. Issues still opens the current review queue.
 
 ### Phase 2 — Reading card
+
+**Status: Done (2026-12-10).**
 
 **Change.** A consultation layout for the selected entity, starting with persons. Hide empty sections. Show the date qualifier the sidebar already stores. Render typed names as labelled lines (courtesy name 字, art name 號) rather than `(courtesy)` chips. Authority chips open outward. Drop accordions and fieldset borders in this layout. Keep `EntityCompareCard` as it is for the merge queue, where the em dash and the highlight are the point.
 
@@ -209,7 +207,7 @@ A full field-schema engine is not a prerequisite for the reading card. It become
 
 ## 8. Open questions
 
-- **Which authority URL pattern** each id type uses (CBDB, Wikidata, DILA, VIAF, others). Phase 2 needs a small map of type → URL, and a decision for types that have no public page.
+- **Which authority URL pattern** each id type uses. Resolved for phase 2 by reusing `authorityLookupUrl`: Wikidata, CBDB, DILA, VIAF, BDRC, NDL (name authorities), and any value that is already an `http` address open outward. Other types stay plain text.
 - **Snippet length and tagging** for occurrences. A passage may be a `persName`, `placeName`, or another element. The list should show the element and a short surrounding string, and should not require the scholar to read the XPath.
 - **Sidebar Save.** Phase 4 prefers one per-field writer used by both screens. If the sidebar dialog must keep a single Save for a while, say so in this doc when that choice is made.
 - **Column set per kind** for phase 1. Resolved: person shows name, romanization, dates, and authority; place shows name and administrative level; work shows name, author, and dates; organization and office show name and romanization; thing shows name and sub-type. The column menu can turn the others on, and the choice is remembered per kind.

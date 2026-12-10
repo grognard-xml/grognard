@@ -95,6 +95,7 @@ import {
 import { useActions, useAppState } from '@src/overmind';
 import { BackgroundJobBanner, useBackgroundJob, yieldToUi } from './BackgroundJobBanner';
 import { EntityCompareCard } from './EntityCompareCard';
+import { EntityReadingCard } from './EntityReadingCard';
 import { EntityNoteEditor } from './EntityNoteEditor';
 import { loadDatabaseWindowEntities } from './loadEntities';
 
@@ -891,10 +892,31 @@ export const DatabaseWindow = () => {
   }, [sortedKindList, search]);
 
   const selectedEntity = selectedId ? (entityById.get(selectedId) ?? null) : null;
+
+  // Stable while the selection is unchanged, so the memoized reading card does
+  // not re-render on unrelated window updates (each search keystroke, for one).
+  const openSelectedOnMap = useMemo(() => {
+    const location = selectedEntity?.kind === 'place' ? selectedEntity.location : null;
+    if (!selectedEntity || !location) return undefined;
+    return () =>
+      setGeoMapPin({
+        id: selectedEntity.id,
+        label: 'A',
+        color: '#d32f2f',
+        lat: location.lat,
+        lon: location.lon,
+        sources: location.source ? [location.source] : [],
+        description: selectedEntity.names[0] ?? selectedEntity.id,
+        memberIds: [selectedEntity.id],
+      });
+  }, [selectedEntity]);
   const currentFinding = findings[findingIndex] ?? null;
 
+  // Comparison-card model for the Issues pane only; the record view uses
+  // EntityReadingCard, so nothing is built for it on each selection.
   const leftCard = useMemo(() => {
-    if (mainPane === 'issues' && currentFinding) {
+    if (mainPane !== 'issues') return null;
+    if (currentFinding) {
       const entity = entityById.get(currentFinding.entityId);
       if (!entity) return null;
       return entityToCompareCard(entity, {
@@ -2097,29 +2119,13 @@ export const DatabaseWindow = () => {
             </>
           )}
 
-          {mainPane === 'detail' && leftCard && (
-            <EntityCompareCard
-              model={leftCard}
-              detail
-              onOpenMap={
-                leftCard.kind === 'place' && leftCard.location
-                  ? () =>
-                      setGeoMapPin({
-                        id: selectedId ?? leftCard.subtitle ?? leftCard.title,
-                        label: 'A',
-                        color: '#d32f2f',
-                        lat: leftCard.location!.lat,
-                        lon: leftCard.location!.lon,
-                        sources: leftCard.location!.source ? [leftCard.location!.source] : [],
-                        description: leftCard.primaryName ?? leftCard.title,
-                        memberIds: [selectedId ?? leftCard.subtitle ?? leftCard.title],
-                      })
-                  : undefined
-              }
-            />
+          {mainPane === 'detail' && selectedEntity && (
+            <EntityReadingCard entity={selectedEntity} onOpenMap={openSelectedOnMap} />
           )}
-          {mainPane === 'detail' && !leftCard && (
-            <Typography color="text.secondary">Select an entity</Typography>
+          {mainPane === 'detail' && !selectedEntity && (
+            <Typography color="text.secondary">
+              {t('LWC.desktop.database_window.select_entity')}
+            </Typography>
           )}
         </Box>
 

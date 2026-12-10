@@ -797,7 +797,9 @@
             "temple": "Nom de temple (廟號)",
             "dharma": "Nom de dharma",
             "pen": "Pseudonyme",
-            "variant": "Variante"
+            "variant": "Variante",
+            "romanization": "Romanisation",
+            "translation": "Traduction"
           },
           "add_name_placeholder": "Nom alternatif",
           "add_title_placeholder": "Titre alternatif",
@@ -892,7 +894,8 @@
           },
           "merge_group_unavailable": "Impossible de fusionner ce groupe de doublons : certaines entités ne figurent pas dans la liste actuelle de la base de données.",
           "accept_proposals_added_one": "{{count}} entité ajoutée à la base de données centrale.",
-          "accept_proposals_added_other": "{{count}} entités ajoutées à la base de données centrale."
+          "accept_proposals_added_other": "{{count}} entités ajoutées à la base de données centrale.",
+          "subtype_filter": "Sous-type"
         }
       },
       "only_available_desktop": "Cette page n’est disponible que dans l’application de bureau.",
@@ -1092,7 +1095,9 @@
         "saved_fixes_one": "{{count}} correction enregistrée",
         "saved_fixes_other": "{{count}} corrections enregistrées",
         "left_review_discarded_one": "Révision quittée — {{count}} acceptation non enregistrée abandonnée",
-        "left_review_discarded_other": "Révision quittée — {{count}} acceptations non enregistrées abandonnées"
+        "left_review_discarded_other": "Révision quittée — {{count}} acceptations non enregistrées abandonnées",
+        "unnamed": "(sans nom)",
+        "select_entity": "Sélectionnez une entité"
       },
       "orphan_keys": {
         "title": "Clés d'entités non résolues trouvées",

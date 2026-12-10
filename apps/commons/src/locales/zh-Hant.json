@@ -355,7 +355,9 @@
         "saved_fixes_one": "Saved {{count}} fix",
         "saved_fixes_other": "Saved {{count}} fixes",
         "left_review_discarded_one": "Left review — discarded {{count}} unsaved accept",
-        "left_review_discarded_other": "Left review — discarded {{count}} unsaved accepts"
+        "left_review_discarded_other": "Left review — discarded {{count}} unsaved accepts",
+        "unnamed": "（無名稱）",
+        "select_entity": "請選擇條目"
       },
       "correction": {
         "title": "校訂",
@@ -942,18 +944,20 @@
           "roles_hint": "Offices and appointments gathered from CBDB and Norbert.",
           "no_roles": "沒有記錄角色。",
           "name_types": {
-            "unclassified": "unclassified",
-            "primary": "Full name",
-            "birth": "Birth name",
-            "family": "Family name (姓)",
-            "given": "Given name (名)",
-            "courtesy": "Courtesy name (字)",
-            "art": "Art name (號)",
-            "posthumous": "Posthumous name (諡號)",
-            "temple": "Temple name (廟號)",
-            "dharma": "Dharma name",
-            "pen": "Pen name",
-            "variant": "Variant"
+            "unclassified": "未分類",
+            "primary": "正名",
+            "birth": "本名",
+            "family": "姓",
+            "given": "名",
+            "courtesy": "字",
+            "art": "號",
+            "posthumous": "諡號",
+            "temple": "廟號",
+            "dharma": "法名",
+            "pen": "筆名",
+            "variant": "異名",
+            "romanization": "羅馬字轉寫",
+            "translation": "譯名"
           },
           "add_name_placeholder": "別名",
           "add_title_placeholder": "別名標題",
@@ -1015,7 +1019,8 @@
           },
           "merge_group_unavailable": "Cannot merge this duplicate group: some entities are not in the current database list.",
           "accept_proposals_added_one": "Added {{count}} entity to the central database.",
-          "accept_proposals_added_other": "Added {{count}} entities to the central database."
+          "accept_proposals_added_other": "Added {{count}} entities to the central database.",
+          "subtype_filter": "子類型"
         }
       },
       "entity_db_setup": {
