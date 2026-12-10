@@ -32,6 +32,7 @@ import { useNavigate } from 'react-router';
 import { useAnalytics } from './useAnalytics';
 import type { Types } from '@cwrc/leafwriter';
 import { SETTINGS_BOOTSTRAP_URL } from '@cwrc/leafwriter';
+import { loadTrace } from '@cwrc/leafwriter/loadTrace';
 import { schemas } from '@src/config/schemas';
 import type { WorkspaceCursorPosition } from '@src/types/desktop';
 
@@ -385,8 +386,12 @@ export const useLeafWriter = () => {
     restoreDirty = false,
     shouldApply?: () => boolean,
   ): Promise<boolean> => {
+    // Joins the trace a tab switch started; starts one for other callers.
+    loadTrace.begin(filePath.split(/[\\/]/).pop() ?? filePath, { keepActive: true });
+    loadTrace.mark('setResource → editor effect');
     if (!isWriterReady()) {
       const ready = await waitForWriter();
+      loadTrace.mark('wait for writer');
       if (!ready) return false;
     }
 
@@ -394,12 +399,14 @@ export const useLeafWriter = () => {
 
     if (isDesktop() && rootPath && config?.schema) {
       const prepared = await prepareProjectDocument(filePath, content);
+      loadTrace.mark('prepareProjectDocument');
       content = prepared.content;
       registerDesktopSchemas([
         ...getEnabledCatalogSchemas(),
         ...projectSchemas,
         ...prepared.schemas,
       ]);
+      loadTrace.mark('registerDesktopSchemas');
     }
 
     if (shouldApply && !shouldApply()) return false;
@@ -409,6 +416,7 @@ export const useLeafWriter = () => {
     }
 
     if (shouldOpenTeiInSourceMode(content, filePath)) {
+      loadTrace.cancel();
       window.writer.overmindActions?.document?.setDocumentUrl?.(filePath);
       window.writer.overmindActions?.ui?.openDocumentInSourceMode?.({ content, filePath });
       const applyDirty = () => {
@@ -442,6 +450,9 @@ export const useLeafWriter = () => {
       focusFirstBodyParagraph();
     }
     showDefaultEastPanel();
+    // Runs before processDocument's first await resolves, so this phase is
+    // the synchronous tail of loadDocumentInWriter, not the conversion.
+    loadTrace.mark('resize + cursor + east panel (sync)');
     return true;
   };
 

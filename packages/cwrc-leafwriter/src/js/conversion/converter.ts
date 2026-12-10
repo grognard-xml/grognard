@@ -1,3 +1,4 @@
+import { loadTrace } from '../../utilities/loadTrace';
 import Writer from '../Writer';
 import CWRC2XML from './cwrc2xml';
 import XML2CWRC from './xml2cwrc';
@@ -76,6 +77,10 @@ class Converter {
   loadDocumentXML(docXml: XMLDocument | string) {
     let xml: XMLDocument | Document | null;
 
+    // Keep a trace the desktop tab switch already started.
+    loadTrace.begin(this.writer.overmindState?.document?.url ?? 'loadDocumentXML', {
+      keepActive: true,
+    });
     this.writer.event('loadingDocument').publish();
 
     if (typeof docXml === 'string') {
@@ -92,6 +97,7 @@ class Converter {
     } else {
       xml = docXml;
     }
+    loadTrace.mark('parse XML string');
 
     this.processDocument(xml);
   }

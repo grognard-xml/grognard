@@ -1,5 +1,6 @@
 import { isTempDocumentPath } from '@src/desktop/tempDocumentPath';
 import type { Context } from '../';
+import { loadTrace } from '@cwrc/leafwriter/loadTrace';
 
 /** Skip debounced saves while restoring tabs so we do not persist partial/empty session state. */
 let suppressWorkspaceSessionSave = false;
@@ -1497,10 +1498,14 @@ export const openFile = async (context: Context, filePath: string) => {
     return;
   }
 
+  loadTrace.begin(`open ${getFilename(filePath)}`);
   await persistActiveTabEditorContent(context);
+  loadTrace.mark('serialize previous tab');
 
   let content = await window.electronAPI.readFile(filePath);
+  loadTrace.mark('read file (IPC)');
   content = await prepareFileContent({ state, actions } as Context, filePath, content);
+  loadTrace.mark('prepareFileContent');
   const filename = getFilename(filePath);
   const tab = {
     content,
@@ -1529,6 +1534,7 @@ export const switchTab = async (
   { content, filePath }: { content?: string; filePath: string },
 ) => {
   const { state, actions } = context;
+  loadTrace.begin(`switch to ${filePath.split(/[\\/]/).pop() ?? filePath}`);
   captureActiveCursorPosition(state.project);
 
   if (state.project.activeTabPath && state.project.activeTabPath !== filePath) {
@@ -1554,9 +1560,13 @@ export const switchTab = async (
       await persistActiveTabEditorContent(context);
     }
   }
+  loadTrace.mark('serialize previous tab');
 
   const tab = state.project.openTabs.find((item) => item.filePath === filePath);
-  if (!tab) return;
+  if (!tab) {
+    loadTrace.cancel();
+    return;
+  }
 
   if (!tab.editorReady) {
     tab.content = await prepareFileContent(
@@ -1565,6 +1575,7 @@ export const switchTab = async (
       tab.content,
     );
     tab.editorReady = true;
+    loadTrace.mark('prepareFileContent');
   }
 
   if (!tab.lastSavedContent) {

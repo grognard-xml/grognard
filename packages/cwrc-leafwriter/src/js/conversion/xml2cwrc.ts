@@ -1,6 +1,7 @@
 import $ from 'jquery';
 import { SETTINGS_BOOTSTRAP_URL } from '../../constants/settingsBootstrap';
 import { log } from '../../utilities';
+import { loadTrace } from '../../utilities/loadTrace';
 import { stripCjkWhitespaceInElement } from '../../utilities/cjkWhitespace';
 import { stripRedundantNamespacesInElement } from '../../utilities/stripRedundantNamespaces';
 import { isValidHttpURL } from '../../utilities/string';
@@ -46,6 +47,7 @@ class XML2CWRC {
   async processDocument(doc: XMLDocument) {
     // clear current doc
     await this.clearDocument();
+    loadTrace.mark('clear editor');
 
     // Opt-in: strip inter-character whitespace so pretty-printed source doesn't
     // show as gaps in WYSIWYG. Safe on any document — the rule only touches
@@ -60,6 +62,7 @@ class XML2CWRC {
     // namespace, so there's no document-meaning tradeoff to gate behind a
     // setting.
     stripRedundantNamespacesInElement(doc);
+    loadTrace.mark('strip whitespace/namespaces');
 
     const { overmindActions, schemaManager } = this.writer;
     const schemaProcess: ProcessSchemaProps = { doc, writer: this.writer };
@@ -100,6 +103,7 @@ class XML2CWRC {
 
     const docRng = schemaProcess.docSchema.rng;
     const docRevision = await schemaManager.revisionForRngUrl(docRng);
+    loadTrace.mark('schema checks + revision lookup');
     const schemaUrlChanged = !schemaManager.sameLocalRngUrl(docRng, schemaManager.getRng());
     const schemaRevisionChanged =
       docRevision !== null && docRevision !== schemaManager.getSchemaRevision();
@@ -113,6 +117,7 @@ class XML2CWRC {
       if (!schemaId) return openProcessIssueDialog(schemaProcess);
 
       schemaProcess.schemaLoaded = await schemaManager.loadSchema(schemaId, docSchema.css);
+      loadTrace.mark('loadSchema (schema changed)');
 
       // * IS SCHEMA LOADED
       if (!schemaProcess.schemaLoaded) {
@@ -136,6 +141,7 @@ class XML2CWRC {
       const currentSchema = schemaManager.getCurrentSchema();
       const matchCsss = currentSchema?.css.some((url: string) => url === docSchema.css);
       if (!matchCsss) await schemaManager.loadSchemaCSS(docSchema.css);
+      loadTrace.mark('loadSchemaCSS');
     }
 
     // The validator is initialized by loadSchema(). We reach this branch only
@@ -278,6 +284,7 @@ class XML2CWRC {
     this._isLegacyDocument = this.isLegacyDocument(doc);
 
     this.processRDF(doc);
+    loadTrace.mark('legacy check + RDF');
 
     this.buildDocumentAndInsertEntities(doc)
       .then(() => {
@@ -605,11 +612,14 @@ class XML2CWRC {
 
     this.buildEditorStringDeferred(doc.documentElement)
       .then((editorString: string) => {
+        loadTrace.mark(`build editor string (${editorString.length} chars)`);
         this.writer.editor?.setContent(editorString, { format: 'raw' }); // format is raw to prevent html parser and serializer from messing up whitespace
+        loadTrace.mark('TinyMCE setContent');
 
         return this.insertEntities();
       })
       .then(() => {
+        loadTrace.mark('insert entities');
         this.writer.tagger.addNoteWrappersForEntities();
         // Wrappers start with .hide; re-apply the toolbar preference so a
         // session that left notes expanded stays expanded after reload.
@@ -623,6 +633,7 @@ class XML2CWRC {
         }
 
         syncAllCorrectionEntities(this.writer);
+        loadTrace.mark('note wrappers + overlap + corrections');
 
         dfd.resolve();
       });

@@ -45,6 +45,7 @@
       "@cwrc/leafwriter/teiMilestoneHeuristics": [
         "packages/cwrc-leafwriter/src/utilities/teiMilestoneHeuristics.ts"
       ],
+      "@cwrc/leafwriter/loadTrace": ["packages/cwrc-leafwriter/src/utilities/loadTrace.ts"],
       "@cwrc/leafwriter-storage-service": [
         "packages/cwrc-leafwriter-storage-service/src/index.tsx"
       ],

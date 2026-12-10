@@ -1,6 +1,18 @@
 // a wrapper for the pub/sub pattern described here: http://api.jquery.com/jQuery.Callbacks/
 import $ from 'jquery';
 import { log } from './../utilities';
+import { describeSubscriber, loadTrace } from '../utilities/loadTrace';
+
+type AnyCallback = (...args: any[]) => any;
+
+/** Events whose subscribers are timed while a document-load trace runs. */
+const TRACED_EVENTS = new Set([
+  'loadingDocument',
+  'processingDocument',
+  'documentLoaded',
+  'schemaLoaded',
+  'schemaChanged',
+]);
 
 type Events = Record<string, EventProps>;
 
@@ -284,15 +296,61 @@ class EventManager {
 
     if (!event) {
       const callbacks = $.Callbacks();
+      const traced = TRACED_EVENTS.has(id);
+      // Same function → same wrapper, so unsubscribe(fn) still removes it.
+      const wrappers = new Map<AnyCallback, AnyCallback>();
+      const wrap = (fn: AnyCallback, stack: string | undefined): AnyCallback => {
+        let wrapper = wrappers.get(fn);
+        if (!wrapper) {
+          let source: string | undefined;
+          wrapper = function (this: unknown, ...args: unknown[]) {
+            if (!loadTrace.isActive()) return fn.apply(this, args);
+            source ??= describeSubscriber(fn, stack);
+            const start = performance.now();
+            try {
+              return fn.apply(this, args);
+            } finally {
+              loadTrace.recordSubscriber(id, source, start);
+            }
+          };
+          wrappers.set(fn, wrapper);
+        }
+        return wrapper;
+      };
+      const mapCallbacks = (cbs: unknown[], stack: string | undefined): unknown[] =>
+        cbs.map((cb) =>
+          Array.isArray(cb)
+            ? mapCallbacks(cb, stack)
+            : typeof cb === 'function'
+              ? wrap(cb as AnyCallback, stack)
+              : cb,
+        );
+
       event = {
         publish: function (...args: unknown[]) {
           if (_this.debug) {
             log.debug(`[LW Event: ${this.event}]: ${args}`);
           }
+          if (!traced || !loadTrace.isActive()) {
+            callbacks.fire.apply(this, args);
+            return;
+          }
+          loadTrace.mark(`before ${id}`);
           callbacks.fire.apply(this, args);
+          loadTrace.mark(`${id} handlers (sync)`);
+          if (id === 'documentLoaded') loadTrace.documentLoaded();
         },
-        subscribe: callbacks.add,
-        unsubscribe: callbacks.remove,
+        subscribe: traced
+          ? function tracedSubscribe(...cbs: any[]) {
+              // Frame 0 is this function; frame 1 is whoever subscribed.
+              const stack = new Error().stack;
+              return callbacks.add(...(mapCallbacks(cbs, stack) as [any]));
+            }
+          : callbacks.add,
+        unsubscribe: traced
+          ? (...cbs: any[]) =>
+              callbacks.remove(...(cbs.map((cb) => wrappers.get(cb) ?? cb) as AnyCallback[]))
+          : callbacks.remove,
         event: id,
       };
     }

@@ -273,6 +273,13 @@ const webpackConfig: webpack.Configuration = {
         'utilities',
         'teiMilestoneHeuristics.ts',
       ),
+      '@cwrc/leafwriter/loadTrace$': path.resolve(
+        relPathToPackages,
+        'cwrc-leafwriter',
+        'src',
+        'utilities',
+        'loadTrace.ts',
+      ),
       '@cwrc/leafwriter': path.resolve(relPathToPackages, 'cwrc-leafwriter', 'src', 'index.tsx'),
       '@cwrc/leafwriter-storage-service$': path.join(storageServiceSrc, 'index.tsx'),
       '@cwrc/leafwriter-storage-service/components$': path.join(

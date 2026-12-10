@@ -23,7 +23,8 @@
       "@cwrc/leafwriter/glyphCharDecl": ["src/utilities/glyphCharDecl.ts"],
       "@cwrc/leafwriter/gaijiImport": ["src/utilities/gaijiImport.ts"],
       "@cwrc/leafwriter/pageBreakDetection": ["src/utilities/pageBreakDetection.ts"],
-      "@cwrc/leafwriter/teiMilestoneHeuristics": ["src/utilities/teiMilestoneHeuristics.ts"]
+      "@cwrc/leafwriter/teiMilestoneHeuristics": ["src/utilities/teiMilestoneHeuristics.ts"],
+      "@cwrc/leafwriter/loadTrace": ["src/utilities/loadTrace.ts"]
     },
     "preserveWatchOutput": true,
     "plugins": [{ "name": "typescript-plugin-css-modules" }],
