@@ -49,6 +49,12 @@ import { SQLITE_SAVE_REQUIRES_IMPORT_FLAG_MESSAGE } from './sqliteRequired';
  * (`.grognard/` decision log, authority cache, etc.). Kept behind a narrow file API
  * so it is testable without Electron.
  */
+/** A dynasty, place of origin, or office on a person, edited a row at a time. */
+export type PersonLabelKind = 'office' | 'dynasty' | 'origin';
+export type PersonLabelRenameResult = 'renamed' | 'duplicate' | 'unchanged' | 'missing';
+export type PersonLabelAddResult =
+  { status: 'added'; key: string } | { status: 'duplicate' } | { status: 'invalid' };
+
 export interface EntityFileApi {
   ensureDirectory: (dirPath: string) => Promise<void>;
   pathExists: (filePath: string) => Promise<boolean>;
@@ -171,6 +177,14 @@ export interface EntityFileApi {
     origin?: 'user' | 'authority' | 'xml';
   }) => Promise<boolean>;
   entitySqliteAddOrigin?: (input: {
+    databasePath: string;
+    entityId: string;
+    label: string;
+    ref?: string | null;
+    source?: string | null;
+    origin?: 'user' | 'authority' | 'xml';
+  }) => Promise<boolean>;
+  entitySqliteAddOffice?: (input: {
     databasePath: string;
     entityId: string;
     label: string;
@@ -301,6 +315,18 @@ export interface EntityFileApi {
     toText: string;
     nameType: string | null;
   }) => Promise<boolean>;
+  entitySqliteAddPersonLabel?: (input: {
+    databasePath: string;
+    entityId: string;
+    kind: PersonLabelKind;
+    text: string;
+  }) => Promise<PersonLabelAddResult>;
+  entitySqliteRenamePersonLabel?: (input: {
+    databasePath: string;
+    entityId: string;
+    key: string;
+    text: string;
+  }) => Promise<PersonLabelRenameResult>;
   entitySqliteRemoveTypedName?: (input: {
     databasePath: string;
     entityId: string;
@@ -904,6 +930,17 @@ export class EntityStore {
     return this.api.entitySqliteAddOrigin({ databasePath: this.sqlitePath, ...input });
   }
 
+  async sqliteAddOffice(input: {
+    entityId: string;
+    label: string;
+    ref?: string | null;
+    source?: string | null;
+    origin?: 'user' | 'authority' | 'xml';
+  }): Promise<boolean> {
+    if (!this.api.entitySqliteAddOffice) throw new Error('SQLite office updates are unavailable.');
+    return this.api.entitySqliteAddOffice({ databasePath: this.sqlitePath, ...input });
+  }
+
   async sqliteAddNobleTitle(input: {
     entityId: string;
     dynasty?: string;
@@ -1137,6 +1174,26 @@ export class EntityStore {
     if (!this.api.entitySqliteRenameNameByText)
       throw new Error('SQLite name rename is unavailable.');
     return this.api.entitySqliteRenameNameByText({ databasePath: this.sqlitePath, ...input });
+  }
+
+  async sqliteAddPersonLabel(input: {
+    entityId: string;
+    kind: PersonLabelKind;
+    text: string;
+  }): Promise<PersonLabelAddResult> {
+    if (!this.api.entitySqliteAddPersonLabel)
+      throw new Error('SQLite person-list updates are unavailable.');
+    return this.api.entitySqliteAddPersonLabel({ databasePath: this.sqlitePath, ...input });
+  }
+
+  async sqliteRenamePersonLabel(input: {
+    entityId: string;
+    key: string;
+    text: string;
+  }): Promise<PersonLabelRenameResult> {
+    if (!this.api.entitySqliteRenamePersonLabel)
+      throw new Error('SQLite label rename is unavailable.');
+    return this.api.entitySqliteRenamePersonLabel({ databasePath: this.sqlitePath, ...input });
   }
 
   async sqliteRemoveTypedName(input: {
@@ -1812,6 +1869,9 @@ export function desktopEntityFileApi(): EntityFileApi | null {
     entitySqliteAddOrigin: rawApi.entitySqliteAddOrigin
       ? (input) => rawApi.entitySqliteAddOrigin!(input)
       : undefined,
+    entitySqliteAddOffice: rawApi.entitySqliteAddOffice
+      ? (input) => rawApi.entitySqliteAddOffice!(input)
+      : undefined,
     entitySqliteAddNobleTitle: rawApi.entitySqliteAddNobleTitle
       ? (input) => rawApi.entitySqliteAddNobleTitle!(input)
       : undefined,
@@ -1859,6 +1919,12 @@ export function desktopEntityFileApi(): EntityFileApi | null {
       : undefined,
     entitySqliteRenameNameByText: rawApi.entitySqliteRenameNameByText
       ? (input) => rawApi.entitySqliteRenameNameByText!(input)
+      : undefined,
+    entitySqliteAddPersonLabel: rawApi.entitySqliteAddPersonLabel
+      ? (input) => rawApi.entitySqliteAddPersonLabel!(input)
+      : undefined,
+    entitySqliteRenamePersonLabel: rawApi.entitySqliteRenamePersonLabel
+      ? (input) => rawApi.entitySqliteRenamePersonLabel!(input)
       : undefined,
     entitySqliteRemoveTypedName: rawApi.entitySqliteRemoveTypedName
       ? (input) => rawApi.entitySqliteRemoveTypedName!(input)

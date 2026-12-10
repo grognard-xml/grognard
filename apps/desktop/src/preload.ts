@@ -676,6 +676,9 @@ export interface ElectronAPI {
   entitySqliteAddOrigin: (
     request: import('./entityDbSqlite/readService').EntitySqliteAddLabeledValueRequest,
   ) => Promise<boolean>;
+  entitySqliteAddOffice: (
+    request: import('./entityDbSqlite/readService').EntitySqliteAddOfficeRequest,
+  ) => Promise<boolean>;
   entitySqliteAddNobleTitle: (
     request: import('./entityDbSqlite/readService').EntitySqliteNobleTitleRequest,
   ) => Promise<boolean>;
@@ -724,6 +727,12 @@ export interface ElectronAPI {
   entitySqliteRenameNameByText: (
     request: import('./entityDbSqlite/readService').EntitySqliteRenameNameByTextRequest,
   ) => Promise<boolean>;
+  entitySqliteAddPersonLabel: (
+    request: import('./entityDbSqlite/readService').EntitySqliteAddPersonLabelRequest,
+  ) => Promise<import('./entityDbSqlite/repository').PersonLabelAddResult>;
+  entitySqliteRenamePersonLabel: (
+    request: import('./entityDbSqlite/readService').EntitySqliteRenamePersonLabelRequest,
+  ) => Promise<import('./entityDbSqlite/repository').PersonLabelRenameResult>;
   entitySqliteRemoveTypedName: (
     request: import('./entityDbSqlite/readService').EntitySqliteRemoveTypedNameRequest,
   ) => Promise<boolean>;
@@ -1305,6 +1314,7 @@ const electronAPI: ElectronAPI = {
   entitySqliteAddNationality: (request) =>
     ipcRenderer.invoke('entitySqlite:addNationality', request),
   entitySqliteAddOrigin: (request) => ipcRenderer.invoke('entitySqlite:addOrigin', request),
+  entitySqliteAddOffice: (request) => ipcRenderer.invoke('entitySqlite:addOffice', request),
   entitySqliteAddNobleTitle: (request) => ipcRenderer.invoke('entitySqlite:addNobleTitle', request),
   entitySqliteUpdateNobleTitle: (request) =>
     ipcRenderer.invoke('entitySqlite:updateNobleTitle', request),
@@ -1336,6 +1346,10 @@ const electronAPI: ElectronAPI = {
     ipcRenderer.invoke('entitySqlite:renamePrimaryName', request),
   entitySqliteRenameNameByText: (request) =>
     ipcRenderer.invoke('entitySqlite:renameNameByText', request),
+  entitySqliteAddPersonLabel: (request) =>
+    ipcRenderer.invoke('entitySqlite:addPersonLabel', request),
+  entitySqliteRenamePersonLabel: (request) =>
+    ipcRenderer.invoke('entitySqlite:renamePersonLabel', request),
   entitySqliteRemoveTypedName: (request) =>
     ipcRenderer.invoke('entitySqlite:removeTypedName', request),
   entitySqliteSetRomanizedName: (request) =>

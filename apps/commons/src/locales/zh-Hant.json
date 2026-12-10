@@ -369,6 +369,8 @@
         "saved": "已儲存",
         "invalid_year": "請以數字輸入年份，例如 276 或 前221。",
         "translation_needs_language": "請先選擇此譯名的語言。",
+        "already_listed": "清單中已有此項。",
+        "add_row": "新增至「{{field}}」",
         "save_failed": "無法儲存：{{error}}"
       },
       "correction": {
@@ -939,7 +941,7 @@
           "date_lifespan_warning": "This lifespan exceeds 150 years.",
           "accept_data": "接受此日期",
           "nationality": "國籍",
-          "place_of_origin": "出生地",
+          "place_of_origin": "籍貫",
           "romanized_hint": "Latin-script form, used for search (e.g. pinyin, Wylie)",
           "generate_romanization": "產生羅馬化",
           "name_types_heading": "Name types (courtesy names are excluded from auto-tagging)",

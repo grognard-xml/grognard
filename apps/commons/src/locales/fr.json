@@ -1112,6 +1112,8 @@
         "saved": "Enregistré",
         "invalid_year": "Saisissez l’année en chiffres, par exemple 276 ou 前221.",
         "translation_needs_language": "Choisissez d’abord la langue de cette traduction.",
+        "already_listed": "Cette valeur figure déjà dans la liste.",
+        "add_row": "Ajouter à « {{field}} »",
         "save_failed": "Enregistrement impossible : {{error}}"
       },
       "orphan_keys": {

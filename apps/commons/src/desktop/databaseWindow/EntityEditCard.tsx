@@ -18,10 +18,12 @@ import {
   editNameRows,
   fieldUndo,
   personDatesFromEntity,
+  repeatableRows,
   workDatesFromEntity,
   writeDescription,
   writePersonDates,
   writePrimaryName,
+  writeRepeatableRow,
   writeRomanized,
   writeSubtype,
   writeTypedName,
@@ -31,6 +33,8 @@ import {
   type EntityFieldStore,
   type FieldUndo,
   type PersonDateDraft,
+  type RepeatableKind,
+  type RepeatableRow,
   type WorkDateDraft,
 } from './entityFieldWriters';
 import { joinReadingValues, readingNobleTitles } from './readingCard';
@@ -63,8 +67,6 @@ const PRECISION_KEYS: Partial<Record<DatePrecision, string>> = {
   'active to': 'precision_active_to',
   'active to ca.': 'precision_active_to_ca',
 };
-
-const filled = (values: string[]) => values.map((value) => value.trim()).filter(Boolean);
 
 /** Enter leaves the year (which saves it). Escape puts back the value from when the field was focused. */
 function onYearKeyDown(event: KeyboardEvent<HTMLElement>, revert: () => void) {
@@ -521,8 +523,53 @@ function WorkDatesEditor({
 }
 
 /**
- * Compact edit form. Each field saves itself. Roles, origins, and the other
- * repeatable rows stay as text until phase 5.
+ * One person list: the stored rows, then a blank row that adds another.
+ * The blank row remounts when the stored rows change, so a saved add does not
+ * leave the typed text sitting in the empty field.
+ */
+function RepeatableRows({
+  kind,
+  title,
+  entity,
+  lang,
+  resetToken,
+  onCommit,
+}: {
+  kind: RepeatableKind;
+  title: string;
+  entity: EntitySummary;
+  /** These rows store no language; the record's primary-name language is the best guess. */
+  lang: string | null;
+  resetToken: number;
+  onCommit: (previous: RepeatableRow, next: RepeatableRow) => Promise<CommitResult>;
+}) {
+  const { t } = useTranslation();
+  const rows = repeatableRows(entity, kind);
+  const blankKey = rows
+    .map((row) => row.key)
+    .filter(Boolean)
+    .join('|');
+  return (
+    <EditSection title={title}>
+      {rows.map((row, index) => (
+        <EditRow key={row.key ?? `blank:${blankKey}`} label="">
+          <CommitText
+            label={row.key ? `${title} ${index + 1}` : t(`${WINDOW}.add_row`, { field: title })}
+            lang={lang}
+            resetToken={resetToken}
+            value={row.text}
+            onCommit={(draft) => onCommit(row, { key: row.key, text: draft })}
+          />
+        </EditRow>
+      ))}
+    </EditSection>
+  );
+}
+
+/**
+ * Compact edit form. Each field saves itself. Offices, dynasties, and places
+ * of origin are one row each, with a blank row to add one. Noble titles and
+ * authors stay as text.
  */
 export function EntityEditCard({
   entity,
@@ -589,9 +636,6 @@ export function EntityEditCard({
 
   const names = editNameRows(entity);
   const primaryLang = entity.nameEntries.find((entry) => entry.type === 'primary')?.lang ?? null;
-  const nationalities = filled(entity.nationalities);
-  const origins = filled(entity.placesOfOrigin);
-  const roles = filled(entity.roles);
   const titles = readingNobleTitles(entity);
   const authors = entity.authors.map((author) => author.name.trim()).filter(Boolean);
 
@@ -701,14 +745,45 @@ export function EntityEditCard({
         </EditSection>
       )}
 
-      {entity.kind === 'person' && nationalities.length > 0 && (
-        <ReadOnly title={t(`${SIDEBAR}.nationality`)} text={joinReadingValues(nationalities)} />
-      )}
-      {entity.kind === 'person' && origins.length > 0 && (
-        <ReadOnly title={t(`${SIDEBAR}.place_of_origin`)} text={joinReadingValues(origins)} />
-      )}
-      {entity.kind === 'person' && roles.length > 0 && (
-        <ReadOnly title={t(`${SIDEBAR}.roles_heading`)} text={joinReadingValues(roles)} />
+      {entity.kind === 'person' && (
+        <>
+          <RepeatableRows
+            kind="dynasty"
+            title={t(`${SIDEBAR}.dynasties`)}
+            entity={entity}
+            lang={primaryLang}
+            resetToken={resetToken}
+            onCommit={(previous, next) =>
+              run(previous, next, (target, id, nextRow, previousRow) =>
+                writeRepeatableRow(target, id, 'dynasty', nextRow, previousRow),
+              )
+            }
+          />
+          <RepeatableRows
+            kind="origin"
+            title={t(`${SIDEBAR}.place_of_origin`)}
+            entity={entity}
+            lang={primaryLang}
+            resetToken={resetToken}
+            onCommit={(previous, next) =>
+              run(previous, next, (target, id, nextRow, previousRow) =>
+                writeRepeatableRow(target, id, 'origin', nextRow, previousRow),
+              )
+            }
+          />
+          <RepeatableRows
+            kind="office"
+            title={t(`${SIDEBAR}.roles_heading`)}
+            entity={entity}
+            lang={primaryLang}
+            resetToken={resetToken}
+            onCommit={(previous, next) =>
+              run(previous, next, (target, id, nextRow, previousRow) =>
+                writeRepeatableRow(target, id, 'office', nextRow, previousRow),
+              )
+            }
+          />
+        </>
       )}
       {entity.kind === 'person' && titles.length > 0 && (
         <ReadOnly title={t(`${SIDEBAR}.noble_titles_heading`)} text={joinReadingValues(titles)} />

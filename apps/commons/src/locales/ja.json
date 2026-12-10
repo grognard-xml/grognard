@@ -369,6 +369,8 @@
         "saved": "保存しました",
         "invalid_year": "年は数字で入力してください（例：276、前221）。",
         "translation_needs_language": "先にこの翻訳の言語を選んでください。",
+        "already_listed": "すでに一覧にあります。",
+        "add_row": "「{{field}}」に追加",
         "save_failed": "保存できませんでした：{{error}}"
       },
       "correction": {

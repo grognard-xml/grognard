@@ -514,6 +514,29 @@ function concordanceRefs(association: SqliteConcordanceAssociation): [string, st
 
 const CENTRAL_AUTHORITY_TYPE = 'grognard-central';
 
+/**
+ * Person lists the edit form changes a row at a time: the text column, and
+ * the columns that link the row to something named by that text.
+ */
+const PERSON_LABEL_COLUMNS: Record<string, { label: string; links: string[] }> = {
+  person_nationalities: { label: 'label', links: ['nationality_entity_id', 'reference'] },
+  person_origins: { label: 'label', links: ['reference'] },
+  person_offices: { label: 'office_label', links: ['office_id', 'reference'] },
+};
+
+export type PersonLabelKind = 'office' | 'dynasty' | 'origin';
+
+const PERSON_LABEL_TABLE: Record<PersonLabelKind, string> = {
+  office: 'person_offices',
+  dynasty: 'person_nationalities',
+  origin: 'person_origins',
+};
+
+export type PersonLabelRenameResult = 'renamed' | 'duplicate' | 'unchanged' | 'missing';
+
+export type PersonLabelAddResult =
+  { status: 'added'; key: string } | { status: 'duplicate' } | { status: 'invalid' };
+
 const ASSERTION_OWNER: Record<string, string> = {
   entity_names: 'entity_id',
   entity_translations: 'entity_id',
@@ -3497,6 +3520,79 @@ export class EntitySqliteRepository {
       await this.bumpEntity(input.entityId, now);
       return true;
     });
+  }
+
+  /**
+   * Change the text of one active dynasty, origin, or office. Origin and
+   * source stay as they were. The row's links (an office or dynasty entity,
+   * and its reference) named the old text, so they are cleared.
+   */
+  async renamePersonLabel(
+    entityId: string,
+    key: string,
+    text: string,
+    now = nowIso(),
+  ): Promise<PersonLabelRenameResult> {
+    const label = text.normalize('NFC').trim();
+    if (!label) return 'unchanged';
+    const parsed = parseAssertionKey(key);
+    if (!parsed || parsed.kind !== 'row') return 'missing';
+    const columns = PERSON_LABEL_COLUMNS[parsed.table];
+    if (!columns) return 'missing';
+    const ownerCol = ASSERTION_OWNER[parsed.table];
+    return this.transaction(async () => {
+      const row = (await this.activeBackend.get(
+        `SELECT ${ownerCol} AS owner, ${columns.label} AS label, status
+           FROM ${parsed.table} WHERE id = ?`,
+        [parsed.rowId],
+      )) as { owner: string; label: string; status: string } | undefined;
+      if (!row || row.owner !== entityId || row.status !== 'active') return 'missing';
+      if (row.label === label) return 'unchanged';
+      const duplicate = await this.activeBackend.get(
+        `SELECT 1 FROM ${parsed.table}
+           WHERE ${ownerCol} = ? AND status = 'active' AND ${columns.label} = ? AND id != ?`,
+        [entityId, label, parsed.rowId],
+      );
+      if (duplicate) return 'duplicate';
+      const cleared = columns.links.map((column) => `, ${column} = NULL`).join('');
+      await this.activeBackend.run(
+        `UPDATE ${parsed.table} SET ${columns.label} = ?, updated_at = ?${cleared} WHERE id = ?`,
+        [label, now, parsed.rowId],
+      );
+      await this.bumpEntity(entityId, now);
+      return 'renamed';
+    });
+  }
+
+  /**
+   * Add one dynasty, origin, or office typed by the user, and say which row
+   * it became, so the form can undo exactly that row.
+   */
+  async addPersonLabel(
+    entityId: string,
+    kind: PersonLabelKind,
+    text: string,
+    now = nowIso(),
+  ): Promise<PersonLabelAddResult> {
+    const label = text.normalize('NFC').trim();
+    if (!label) return { status: 'invalid' };
+    const table = PERSON_LABEL_TABLE[kind];
+    const column = PERSON_LABEL_COLUMNS[table]!.label;
+    const input = { entityId, label, origin: 'user' as const, now };
+    const added =
+      kind === 'office'
+        ? await this.addOffice(input)
+        : kind === 'dynasty'
+          ? await this.addNationality(input)
+          : await this.addOrigin(input);
+    const row = (await this.activeBackend.get(
+      `SELECT id FROM ${table}
+         WHERE person_id = ? AND status = 'active' AND ${column} = ?
+         ORDER BY id DESC LIMIT 1`,
+      [entityId, label],
+    )) as { id: number } | undefined;
+    if (!added) return row ? { status: 'duplicate' } : { status: 'invalid' };
+    return row ? { status: 'added', key: `${table}:${row.id}` } : { status: 'invalid' };
   }
 
   /**

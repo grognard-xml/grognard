@@ -2369,4 +2369,85 @@ describe('Phase 5: persisted place clusters (admin level, source-entry dates, st
     expect(courtesy[0]?.origin).toBe('authority');
     await repository.close();
   });
+
+  it('renames an authority office in place and keeps its origin', async () => {
+    const repository = await EntitySqliteRepository.open();
+    await repository.createPopulatedEntity({
+      id: 'person-office-rename',
+      kind: 'person',
+      names: [{ text: '郭璞', isPrimary: true }],
+    });
+    expect(
+      await repository.addOffice({
+        entityId: 'person-office-rename',
+        label: '尚書令',
+        origin: 'authority',
+        source: 'cbdb',
+      }),
+    ).toBe(true);
+
+    const before = await repository.getPanelSummary('person-office-rename');
+    const office = before?.assertions.find((row) => row.element === 'affiliation');
+    expect(office?.value).toBe('尚書令');
+    expect(office?.key).toBeTruthy();
+
+    expect(
+      await repository.renamePersonLabel('person-office-rename', office?.key ?? '', '尚書'),
+    ).toBe('renamed');
+
+    const after = await repository.getPanelSummary('person-office-rename');
+    const renamed = after?.assertions.find(
+      (row) => row.element === 'affiliation' && row.status === 'active',
+    );
+    expect(renamed?.value).toBe('尚書');
+    expect(renamed?.origin).toBe('authority');
+    expect(renamed?.source).toBe('cbdb');
+    expect(renamed?.key).toBe(office?.key);
+    await repository.close();
+  });
+
+  it('clears an office link on rename, refuses a duplicate, and returns the added key', async () => {
+    const repository = await EntitySqliteRepository.open();
+    await repository.createPopulatedEntity({
+      id: 'office-shangshuling',
+      kind: 'office',
+      names: [{ text: '尚書令', isPrimary: true }],
+    });
+    await repository.createPopulatedEntity({
+      id: 'person-linked-office',
+      kind: 'person',
+      names: [{ text: '郭璞', isPrimary: true }],
+    });
+    await repository.addOffice({
+      entityId: 'person-linked-office',
+      label: '尚書令',
+      ref: '#office-shangshuling',
+      origin: 'authority',
+      source: 'cbdb',
+    });
+    const added = await repository.addPersonLabel('person-linked-office', 'office', '侍中');
+    expect(added).toEqual({ status: 'added', key: expect.stringMatching(/^person_offices:\d+$/) });
+    expect(await repository.addPersonLabel('person-linked-office', 'office', '侍中')).toEqual({
+      status: 'duplicate',
+    });
+
+    const office = (await repository.getPanelSummary('person-linked-office'))?.assertions.find(
+      (row) => row.element === 'affiliation' && row.value === '尚書令',
+    );
+    expect(office?.ref).toBe('#office-shangshuling');
+    expect(await repository.renamePersonLabel('person-linked-office', office!.key, '侍中')).toBe(
+      'duplicate',
+    );
+    expect(await repository.renamePersonLabel('person-linked-office', office!.key, '中書令')).toBe(
+      'renamed',
+    );
+
+    const renamed = (await repository.getPanelSummary('person-linked-office'))?.assertions.find(
+      (row) => row.key === office!.key,
+    );
+    expect(renamed?.value).toBe('中書令');
+    expect(renamed?.ref).toBeNull();
+    expect(renamed?.origin).toBe('authority');
+    await repository.close();
+  });
 });

@@ -1,10 +1,10 @@
 # Database window: read, edit, curate
 
-**Status (2026-12-10):** Draft. **Phases 1 (browse chrome), 2 (reading card), 3 (corpus occurrences), and 4 (edit mode) are done.** Active redesign of the shipped Database window. The window already lists, searches, and displays entities (V0–V4 in [entity-database-viewer-planning.md](entity-database-viewer-planning.md)). This doc is about how that window should feel in daily scholarly use. Companion to [entity-fast-entry-planning.md](entity-fast-entry-planning.md) (spreadsheet-style bulk edit; deferred to phase 7 here).
+**Status (2026-12-10):** Draft. **Phases 1 (browse chrome), 2 (reading card), 3 (corpus occurrences), 4 (edit mode), and 5 (repeatable rows) are done.** Active redesign of the shipped Database window. The window already lists, searches, and displays entities (V0–V4 in [entity-database-viewer-planning.md](entity-database-viewer-planning.md)). This doc is about how that window should feel in daily scholarly use. Companion to [entity-fast-entry-planning.md](entity-fast-entry-planning.md) (spreadsheet-style bulk edit; deferred to phase 7 here).
 
 ## 1. Why this doc exists
 
-The Database window is the place to consult a person, place, text, or other entity outside the XML editor. Phase 1 moved maintenance into the Issues review and turned the entity list into a compact table. Phase 2 replaces the open record with a reading card: empty sections are hidden, date qualifiers are kept, and authority ids that have a public page open outward. The merge queue still uses the comparison card. Phase 3 lists every tagged passage of the selected entity in the right column and opens the editor on the one you choose. Phase 4 adds Edit on the centre card: one field saves itself, and the last saved field can be undone.
+The Database window is the place to consult a person, place, text, or other entity outside the XML editor. Phase 1 moved maintenance into the Issues review and turned the entity list into a compact table. Phase 2 replaces the open record with a reading card: empty sections are hidden, date qualifiers are kept, and authority ids that have a public page open outward. The merge queue still uses the comparison card. Phase 3 lists every tagged passage of the selected entity in the right column and opens the editor on the one you choose. Phase 4 adds Edit on the centre card: one field saves itself, and the last saved field can be undone. Phase 5 edits a person's offices, dynasties, and places of origin one row at a time.
 
 Two activities are different, and they need different presentations of the same record:
 
@@ -57,7 +57,7 @@ The open record is `EntityReadingCard`. It is a separate presentation from `Enti
 
 The reading card shows a large primary name, romanization, and one subtitle: the date line, then the first nationality for a person. Empty sections are absent. Every other name is a labelled line (`name_types` strings such as “Courtesy name (字)”): family and given names, romanizations after the first, and untyped names under “unclassified”. Each name keeps its `lang`, so Japanese names get Japanese glyph shapes and Tibetan names a Tibetan font and a taller line. Lists use 、 when every value is Chinese or Japanese, the shad when every value is Tibetan (provisional, pending review by a reader of Tibetan), and a comma otherwise.
 
-Birth, death, and floruit qualifiers come from the same active assertions the sidebar edits. Dates follow the project's date-format settings for the interface language (`dateFormatSettings`), so Chinese and Japanese read 前551～前479年 and 生於約276年. Tibetan has no date-format bucket yet and uses the English one. Authority chips call `authorityLookupUrl` and `openExternalUrl`; an id with no public page stays plain text. Project and central keys are captions. Corpus passages are listed in the right column, above notes. Edit replaces the card with a compact form. Each field saves when you leave it. Roles, origins, nationalities, noble titles, and authors stay as text until phase 5.
+Birth, death, and floruit qualifiers come from the same active assertions the sidebar edits. Dates follow the project's date-format settings for the interface language (`dateFormatSettings`), so Chinese and Japanese read 前551～前479年 and 生於約276年. Tibetan has no date-format bucket yet and uses the English one. Authority chips call `authorityLookupUrl` and `openExternalUrl`; an id with no public page stays plain text. Project and central keys are captions. Corpus passages are listed in the right column, above notes. Edit replaces the card with a compact form. Each field saves when you leave it. On a person, offices, dynasties, and places of origin are one row each, with a blank row to add one. Noble titles and authors stay as text.
 
 ### 3.4 Search
 
@@ -76,7 +76,7 @@ Harvest already lists project XML files and reads them. The occurrence list uses
 
 `EntitySummary` already carries typed `nameEntries`, family and given name, `startYear` / `endYear`, work-date precision, nationalities, `placesOfOrigin`, `roles`, `nobleTitles`, authorities, description, subtype, place coordinates, and per-value provenance (`origin`, `source`, `status`: see [entity-data-provenance.md](entity-data-provenance.md)).
 
-Roles, dynasties, and origins are string lists. The card prints them with a comma join. Adding a row in the interface is a presentation change. Pointing an origin at another entity is a further step: `sqliteSetOriginReference` can store a reference on an origin value, and the window never offers that. Roles are not references.
+Roles, dynasties, and origins are string lists. The reading card prints them with a comma join and hides a list that is empty. Edit mode shows one row per value. Pointing an origin at another entity is a later slice: `sqliteSetOriginReference` can store a reference, and this slice does not offer that. Roles are not references.
 
 There is no field-definition object that a reading card, an edit form, and a table could share. Person, place, and work branches are handwritten in `EntityCompareCard` and handwritten again in the sidebar.
 
@@ -173,13 +173,17 @@ Field keys, only while a field in this window is being edited:
 
 ### Phase 5 — Repeatable fields, then links
 
+**Status: Done (2026-12-10).**
+
 **Change.** Roles, dynasties, and origins become rows with an add control, in both view (joined or listed, empty hidden) and edit (one row per value). Names already work this way in the sidebar (`EntityNamesAccordion`); the window's edit mode should use that pattern rather than a new one.
 
-Linking a value to another entity is a later slice of this phase. Origins have a reference slot (`sqliteSetOriginReference`). Roles do not. Do not pretend a comma-separated string is a link. The control may offer "link to a place" beside the free text; free text remains valid.
+**Sidebar.** Unchanged. A dynasty or an origin is still added there from the authority lookup, and Roles still only accepts or rejects. The Database window is where the text of these rows is added and edited.
 
-**Impact.** Very high for data entry. Schema work is limited to whatever role-linking needs, and that slice waits until the row UI exists.
+**Linking.** Not in this slice. An origin stays plain text. `sqliteSetOriginReference` remains available for a later slice that can point one origin at a place. A role is not a reference, and a comma-separated string is not a link.
 
-**Done when.** Adding an office does not mean editing a comma-separated string. An origin can stay plain text. A linked origin, if implemented in this phase, stores a reference and still displays the name.
+**Impact.** Very high for data entry. The row UI is in place. Schema work for linking a role, or for pointing an origin at a place, waits.
+
+**Done when.** Adding an office does not mean editing a comma-separated string. An origin stays plain text. Linking an origin to a place is recorded above as a later slice.
 
 ### Phase 6 — Curation previews
 

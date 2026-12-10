@@ -52,11 +52,23 @@ export interface EntityFieldStore {
   }): Promise<void>;
   sqliteSetWorkType(input: { entityId: string; workType: string | null }): Promise<void>;
   sqliteUpdateSubtype(entityId: string, subtype: string | null): Promise<void>;
+  sqliteAddPersonLabel(input: {
+    entityId: string;
+    kind: RepeatableKind;
+    text: string;
+  }): Promise<{ status: 'added'; key: string } | { status: 'duplicate' } | { status: 'invalid' }>;
+  sqliteRenamePersonLabel(input: {
+    entityId: string;
+    key: string;
+    text: string;
+  }): Promise<'renamed' | 'duplicate' | 'unchanged' | 'missing'>;
+  sqliteRemoveAssertion(entityId: string, key: string): Promise<boolean>;
+  sqliteRestoreAssertion(entityId: string, key: string): Promise<boolean>;
 }
 
 /** Input the form cannot save. `code` names a message under `database_window`. */
 export class FieldInputError extends Error {
-  constructor(readonly code: 'invalid_year' | 'translation_needs_language') {
+  constructor(readonly code: 'invalid_year' | 'translation_needs_language' | 'already_listed') {
     super(code);
     this.name = 'FieldInputError';
   }
@@ -146,7 +158,7 @@ const storedType = (type: EditNameRow['type']): string | null =>
  * The name rows the edit form shows. A person gets every type except the
  * heading's primary name and romanization. Other kinds get translation and
  * variant, matching the sidebar. A type with no name yet has one blank row.
- * A second name of a type that already has one waits for phase 5.
+ * A second name of a type that already has one stays as it is.
  */
 export function editNameRows(entity: EntitySummary): EditNameRow[] {
   const allowed = entity.kind === 'person' ? PERSON_NAME_TYPES : OTHER_NAME_TYPES;
@@ -403,6 +415,79 @@ export async function writeWorkDates(
     endPrecision: next.endPrecision || null,
   });
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Offices, dynasties, and places of origin
+// ---------------------------------------------------------------------------
+
+/** One list the person edit form edits a row at a time. */
+export type RepeatableKind = 'office' | 'dynasty' | 'origin';
+
+/** A stored row, or the blank row that adds one. A blank row has no key. */
+export interface RepeatableRow {
+  key: string | null;
+  text: string;
+}
+
+const REPEATABLE_ELEMENT: Record<RepeatableKind, string> = {
+  office: 'affiliation',
+  dynasty: 'nationality',
+  origin: 'placeName',
+};
+
+/**
+ * Active rows of one list, then a blank row. Rejected rows stay out of the
+ * form; the reading card is where an empty list disappears.
+ */
+export function repeatableRows(entity: EntitySummary, kind: RepeatableKind): RepeatableRow[] {
+  const element = REPEATABLE_ELEMENT[kind];
+  const filled = entity.assertions
+    .filter(
+      (assertion) =>
+        assertion.element === element && assertion.status === 'active' && assertion.value.trim(),
+    )
+    .map((assertion) => ({ key: assertion.key, text: assertion.value.trim() }));
+  return [...filled, { key: null, text: '' }];
+}
+
+/**
+ * Add, rename, or clear one row. A rename keeps origin and source and clears
+ * the row's links, which named the old text. Clearing uses the assertion
+ * remove: a user's row is deleted, an authority's row is rejected.
+ *
+ * Undo calls this with the rows swapped, so `next` may be a row that was
+ * cleared: an authority row is restored rather than added again as the
+ * user's. When a row is added, its key is written into `next`, so undo and
+ * redo act on that row.
+ */
+export async function writeRepeatableRow(
+  store: EntityFieldStore,
+  entityId: string,
+  kind: RepeatableKind,
+  next: RepeatableRow,
+  previous: RepeatableRow,
+): Promise<boolean> {
+  const nextText = trim(next.text);
+  const previousText = trim(previous.text);
+  if (nextText === previousText) return false;
+  if (!previousText && nextText) {
+    if (next.key && (await store.sqliteRestoreAssertion(entityId, next.key))) return true;
+    const added = await store.sqliteAddPersonLabel({ entityId, kind, text: nextText });
+    if (added.status === 'duplicate') throw new FieldInputError('already_listed');
+    if (added.status !== 'added') return false;
+    next.key = added.key;
+    return true;
+  }
+  if (!previous.key) return false;
+  if (!nextText) return store.sqliteRemoveAssertion(entityId, previous.key);
+  const renamed = await store.sqliteRenamePersonLabel({
+    entityId,
+    key: previous.key,
+    text: nextText,
+  });
+  if (renamed === 'duplicate') throw new FieldInputError('already_listed');
+  return renamed === 'renamed';
 }
 
 // ---------------------------------------------------------------------------

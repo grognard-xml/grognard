@@ -625,6 +625,8 @@
         "saved": "Gespeichert",
         "invalid_year": "Geben Sie das Jahr als Zahl ein, etwa 276 oder 前221.",
         "translation_needs_language": "Wählen Sie zuerst die Sprache dieser Übersetzung.",
+        "already_listed": "Dieser Eintrag ist bereits vorhanden.",
+        "add_row": "Zu „{{field}}“ hinzufügen",
         "save_failed": "Speichern fehlgeschlagen: {{error}}"
       },
       "correction": {

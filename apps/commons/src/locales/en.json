@@ -369,6 +369,8 @@
         "saved": "Saved",
         "invalid_year": "Enter the year as a number, such as 276 or 前221.",
         "translation_needs_language": "Choose the language of this translation first.",
+        "already_listed": "This is already in the list.",
+        "add_row": "Add to {{field}}",
         "save_failed": "Could not save: {{error}}"
       },
       "correction": {

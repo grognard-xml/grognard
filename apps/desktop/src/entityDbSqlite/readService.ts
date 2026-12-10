@@ -27,6 +27,7 @@ import {
   type SetUserWorkDateInput,
   type SetWorkTypeInput,
   type AddLabeledValueInput,
+  type AddOfficeValueInput,
   type NobleTitleMutationInput,
   type SetUserWorkAuthorsInput,
   type AuthorityRefInput,
@@ -133,6 +134,10 @@ export interface EntitySqliteAddLabeledValueRequest extends AddLabeledValueInput
   databasePath: string;
 }
 
+export interface EntitySqliteAddOfficeRequest extends AddOfficeValueInput {
+  databasePath: string;
+}
+
 export interface EntitySqliteNobleTitleRequest {
   databasePath: string;
   entityId: string;
@@ -170,6 +175,20 @@ export interface EntitySqliteRenameNameByTextRequest {
   toText: string;
   /** `translation` updates a gloss. Null is a name stored with no type. */
   nameType: string | null;
+}
+
+export interface EntitySqliteAddPersonLabelRequest {
+  databasePath: string;
+  entityId: string;
+  kind: import('./repository').PersonLabelKind;
+  text: string;
+}
+
+export interface EntitySqliteRenamePersonLabelRequest {
+  databasePath: string;
+  entityId: string;
+  key: string;
+  text: string;
 }
 
 export interface EntitySqliteRemoveTypedNameRequest {
@@ -613,6 +632,14 @@ export async function addEntitySqliteOrigin(
   return (await repositoryFor(request.databasePath)).addOrigin(request);
 }
 
+export async function addEntitySqliteOffice(
+  request: EntitySqliteAddOfficeRequest,
+): Promise<boolean> {
+  if (!validDatabasePath(request.databasePath))
+    throw new Error('Invalid entity SQLite database path.');
+  return (await repositoryFor(request.databasePath)).addOffice(request);
+}
+
 export async function addEntitySqliteNobleTitle(
   request: EntitySqliteNobleTitleRequest,
 ): Promise<boolean> {
@@ -772,6 +799,30 @@ export async function renameEntitySqliteNameByText(
     request.fromText,
     request.toText,
     request.nameType,
+  );
+}
+
+export async function addEntitySqlitePersonLabel(
+  request: EntitySqliteAddPersonLabelRequest,
+): Promise<import('./repository').PersonLabelAddResult> {
+  if (!validDatabasePath(request.databasePath))
+    throw new Error('Invalid entity SQLite database path.');
+  return (await repositoryFor(request.databasePath)).addPersonLabel(
+    request.entityId,
+    request.kind,
+    request.text,
+  );
+}
+
+export async function renameEntitySqlitePersonLabel(
+  request: EntitySqliteRenamePersonLabelRequest,
+): Promise<import('./repository').PersonLabelRenameResult> {
+  if (!validDatabasePath(request.databasePath))
+    throw new Error('Invalid entity SQLite database path.');
+  return (await repositoryFor(request.databasePath)).renamePersonLabel(
+    request.entityId,
+    request.key,
+    request.text,
   );
 }
 

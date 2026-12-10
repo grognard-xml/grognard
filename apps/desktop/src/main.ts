@@ -288,6 +288,7 @@ import {
   addEntitySqliteName,
   addEntitySqliteNationality,
   addEntitySqliteNobleTitle,
+  addEntitySqliteOffice,
   addEntitySqliteOrigin,
   attachEntitySqliteAuthority,
   applyEntitySqliteConcordance,
@@ -322,6 +323,8 @@ import {
   removeEntitySqliteName,
   renameEntitySqlitePrimaryName,
   renameEntitySqliteNameByText,
+  renameEntitySqlitePersonLabel,
+  addEntitySqlitePersonLabel,
   removeEntitySqliteTypedName,
   searchEntitySqlite,
   setEntitySqliteRomanizedName,
@@ -2361,6 +2364,17 @@ const registerIpcHandlers = () => {
     },
   );
   ipcMain.handle(
+    'entitySqlite:addOffice',
+    async (
+      _event,
+      request: import('./entityDbSqlite/readService').EntitySqliteAddOfficeRequest,
+    ) => {
+      await assertRendererReadPath(request.databasePath);
+      await assertRendererWritePath(request.databasePath);
+      return addEntitySqliteOffice(request);
+    },
+  );
+  ipcMain.handle(
     'entitySqlite:addNobleTitle',
     async (
       _event,
@@ -2534,6 +2548,28 @@ const registerIpcHandlers = () => {
       await assertRendererReadPath(request.databasePath);
       await assertRendererWritePath(request.databasePath);
       return renameEntitySqliteNameByText(request);
+    },
+  );
+  ipcMain.handle(
+    'entitySqlite:addPersonLabel',
+    async (
+      _event,
+      request: import('./entityDbSqlite/readService').EntitySqliteAddPersonLabelRequest,
+    ) => {
+      await assertRendererReadPath(request.databasePath);
+      await assertRendererWritePath(request.databasePath);
+      return addEntitySqlitePersonLabel(request);
+    },
+  );
+  ipcMain.handle(
+    'entitySqlite:renamePersonLabel',
+    async (
+      _event,
+      request: import('./entityDbSqlite/readService').EntitySqliteRenamePersonLabelRequest,
+    ) => {
+      await assertRendererReadPath(request.databasePath);
+      await assertRendererWritePath(request.databasePath);
+      return renameEntitySqlitePersonLabel(request);
     },
   );
   ipcMain.handle(

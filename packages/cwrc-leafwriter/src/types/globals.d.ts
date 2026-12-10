@@ -140,6 +140,14 @@ declare global {
       source?: string | null;
       origin?: 'user' | 'authority' | 'xml';
     }) => Promise<boolean>;
+    entitySqliteAddOffice?: (request: {
+      databasePath: string;
+      entityId: string;
+      label: string;
+      ref?: string | null;
+      source?: string | null;
+      origin?: 'user' | 'authority' | 'xml';
+    }) => Promise<boolean>;
     entitySqliteAddNobleTitle?: (request: {
       databasePath: string;
       entityId: string;
@@ -233,6 +241,20 @@ declare global {
       toText: string;
       nameType: string | null;
     }) => Promise<boolean>;
+    entitySqliteAddPersonLabel?: (request: {
+      databasePath: string;
+      entityId: string;
+      kind: 'office' | 'dynasty' | 'origin';
+      text: string;
+    }) => Promise<
+      { status: 'added'; key: string } | { status: 'duplicate' } | { status: 'invalid' }
+    >;
+    entitySqliteRenamePersonLabel?: (request: {
+      databasePath: string;
+      entityId: string;
+      key: string;
+      text: string;
+    }) => Promise<'renamed' | 'duplicate' | 'unchanged' | 'missing'>;
     entitySqliteRemoveTypedName?: (request: {
       databasePath: string;
       entityId: string;
