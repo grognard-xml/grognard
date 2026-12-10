@@ -12,12 +12,11 @@
  *   guarantees every candidate this module can ever return is renderable
  *   with data already bundled, with no extra network/geometry fetch.
  *
- * Bundled as static JSON (like kageCore.json), same rationale: this is a
+ * Bundled as JSON (like kageCore.json), same rationale: this is a
  * filtered slice of GlyphWiki's dump, not the full ~295 MB thing - see the
- * decision-gate numbers this module's own build script reports.
+ * decision-gate numbers this module's own build script reports. Unlike
+ * kageCore it is loaded on demand: see preloadGlyphwikiIndex.
  */
-
-import glyphwikiCompoundIndexData from '../resources/glyphwiki/glyphwikiCompoundIndex.json';
 
 export interface GlyphwikiCandidate {
   /** The GlyphWiki entry name this candidate is registered under, e.g. "abyterus_g0000". */
@@ -33,31 +32,48 @@ export interface GlyphwikiCandidate {
  * scripts/build-glyphwiki-compound-index.mjs). */
 type RawEntry = [string, string, string, string];
 
-const RAW_ENTRIES = glyphwikiCompoundIndexData as unknown as RawEntry[];
-
 const pairKey = (a: string, b: string): string => [a, b].sort().join('\u0000');
 
 let byPair: Map<string, GlyphwikiCandidate[]> | null = null;
+let loading: Promise<void> | null = null;
 
-const index = (): Map<string, GlyphwikiCandidate[]> => {
-  if (byPair) return byPair;
-  byPair = new Map();
-  for (const [name, kageData, componentA, componentB] of RAW_ENTRIES) {
+const buildIndex = (rawEntries: RawEntry[]): Map<string, GlyphwikiCandidate[]> => {
+  const map = new Map<string, GlyphwikiCandidate[]>();
+  for (const [name, kageData, componentA, componentB] of rawEntries) {
     const entry: GlyphwikiCandidate = { name, kageData, componentA, componentB };
     const key = pairKey(componentA, componentB);
-    const existing = byPair.get(key);
+    const existing = map.get(key);
     if (existing) existing.push(entry);
-    else byPair.set(key, [entry]);
+    else map.set(key, [entry]);
   }
-  return byPair;
+  return map;
 };
+
+/**
+ * Loads the ~30 MB compound index in its own chunk. It used to be a static
+ * import, so the Compose dialog could not appear until it had been fetched
+ * and parsed; the dialog now calls this when it opens and re-runs its preview
+ * once it resolves.
+ */
+export const preloadGlyphwikiIndex = (): Promise<void> => {
+  if (byPair) return Promise.resolve();
+  loading ??= import('../resources/glyphwiki/glyphwikiCompoundIndex.json').then((mod) => {
+    // Webpack JSON modules expose `.default`; Jest's mock is the value itself.
+    const raw = (mod as { default?: unknown }).default ?? mod;
+    byPair = buildIndex(raw as RawEntry[]);
+  });
+  return loading;
+};
+
+export const isGlyphwikiIndexLoaded = (): boolean => byPair !== null;
 
 /** Every bundled GlyphWiki entry that combines `componentA` and `componentB`
  * as its two direct components, in either order - independent of which IDS
  * operator/layout the composer's own preview currently has selected, since
  * GlyphWiki's actual geometry for the same pair may use a different shape
- * than the composer's default box formula. */
+ * than the composer's default box formula. Empty until
+ * preloadGlyphwikiIndex has resolved. */
 export const findGlyphwikiCandidates = (
   componentA: string,
   componentB: string,
-): GlyphwikiCandidate[] => index().get(pairKey(componentA, componentB)) ?? [];
+): GlyphwikiCandidate[] => byPair?.get(pairKey(componentA, componentB)) ?? [];

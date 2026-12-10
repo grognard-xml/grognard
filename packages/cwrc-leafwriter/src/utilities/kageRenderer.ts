@@ -52,16 +52,33 @@ const stripComponentRefSuffixes = (kageData: string): string =>
     })
     .join('$');
 
+/** Core components with their "@N" suffixes stripped, filled on first use. */
+const strippedCore = new Map<string, string>();
+
+const coreComponent = (name: string): string | undefined => {
+  let data = strippedCore.get(name);
+  if (data === undefined) {
+    if (!Object.prototype.hasOwnProperty.call(KAGE_CORE, name)) return undefined;
+    data = stripComponentRefSuffixes(KAGE_CORE[name]);
+    strippedCore.set(name, data);
+  }
+  return data;
+};
+
+/**
+ * An engine holding only `extraComponents`; core components are looked up
+ * when the engine asks for them. Copying all ~229k core entries into a new
+ * engine on every render cost ~380 ms per glyph, which froze the Compose
+ * dialog while its project-glyph thumbnails drew.
+ */
 const buildEngine = (extraComponents?: Record<string, string>): Kage => {
   const kage = new Kage();
-  for (const [name, data] of Object.entries(KAGE_CORE)) {
-    kage.kBuhin.push(name, stripComponentRefSuffixes(data));
-  }
   if (extraComponents) {
     for (const [name, data] of Object.entries(extraComponents)) {
       kage.kBuhin.push(name, stripComponentRefSuffixes(data));
     }
   }
+  kage.kBuhin.onMissing = coreComponent;
   return kage;
 };
 

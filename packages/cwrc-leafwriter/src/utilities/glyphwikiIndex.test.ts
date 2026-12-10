@@ -1,4 +1,8 @@
-import { findGlyphwikiCandidates } from './glyphwikiIndex';
+import {
+  findGlyphwikiCandidates,
+  isGlyphwikiIndexLoaded,
+  preloadGlyphwikiIndex,
+} from './glyphwikiIndex';
 
 jest.mock('../resources/glyphwiki/glyphwikiCompoundIndex.json', () => [
   ['gw-entry-1', '99:...$99:...', 'u8a00', 'u67d0'],
@@ -7,6 +11,13 @@ jest.mock('../resources/glyphwiki/glyphwikiCompoundIndex.json', () => [
 ]);
 
 describe('findGlyphwikiCandidates', () => {
+  it('returns nothing until the index has loaded', async () => {
+    expect(isGlyphwikiIndexLoaded()).toBe(false);
+    expect(findGlyphwikiCandidates('u8a00', 'u67d0')).toEqual([]);
+    await preloadGlyphwikiIndex();
+    expect(isGlyphwikiIndexLoaded()).toBe(true);
+  });
+
   it('finds candidates regardless of which component is passed first', () => {
     expect(findGlyphwikiCandidates('u8a00', 'u67d0')).toHaveLength(2);
     expect(findGlyphwikiCandidates('u67d0', 'u8a00')).toHaveLength(2);

@@ -1307,3 +1307,8 @@ The last step of an import (and `finalize_body` run over a file already in the p
 
 - Switching to a document no longer spends most of its time checking the schema. Building the editor view asked, for every element, whether the schema lets it contain text, and each answer searched the whole schema again. The answers are now kept per schema. On `tei_all` with a 太平御覽 juan, a tab switch fell from 400–550 ms to about 130 ms on a fast Mac; slower machines should gain proportionally more.
 - Each document open is now timed: tab switch, file reading and preparation, schema checks, building the editor view, and the panels that react to the new document, plus any long pauses after it. Development builds log a `[load-trace]` summary; every build keeps the last ten in DevTools as `window.__grognardLoadTimings`, so a slow machine's timings can be copied and compared.
+
+### Compose character: opens without freezing
+
+- Drawing a glyph built a fresh copy of the whole bundled component set (about 229,000 entries) every time, roughly 0.4 s per glyph, so the dialog froze while its project-glyph thumbnails drew: about 5 s for a project with 12 composed glyphs, before a box could be typed in. Components are now looked up as a glyph needs them; the same 12 thumbnails draw in about 5 ms, and the SVG is unchanged.
+- The GlyphWiki match index (30 MB) now loads after the dialog appears instead of before it, so the first open of a session does about half the work it did (about 0.45 s instead of 1.1 s on a fast Mac). GlyphWiki matches show in the preview once it has loaded.

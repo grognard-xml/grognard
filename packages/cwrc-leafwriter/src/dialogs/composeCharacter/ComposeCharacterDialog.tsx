@@ -26,7 +26,11 @@ import {
   slotHasContent,
   type ComposerSlot,
 } from '../../utilities/composerTree';
-import type { GlyphwikiCandidate } from '../../utilities/glyphwikiIndex';
+import {
+  isGlyphwikiIndexLoaded,
+  preloadGlyphwikiIndex,
+  type GlyphwikiCandidate,
+} from '../../utilities/glyphwikiIndex';
 import {
   findAndSortContaining,
   FIND_RESULTS_CAP,
@@ -260,8 +264,17 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [insertingProjectId, setInsertingProjectId] = useState<string | null>(null);
 
+  // GlyphWiki matches appear in the preview once their index has loaded.
+  const [glyphwikiReady, setGlyphwikiReady] = useState(isGlyphwikiIndexLoaded);
+
   useEffect(() => {
     void preloadCharInfo();
+    let glyphwikiCancelled = false;
+    if (!isGlyphwikiIndexLoaded()) {
+      void preloadGlyphwikiIndex().then(() => {
+        if (!glyphwikiCancelled) setGlyphwikiReady(true);
+      });
+    }
     // First Find otherwise pauses ~several seconds building this index.
     // Defer so the dialog paints first; later Finds are then instant.
     const useIdle = typeof window !== 'undefined' && 'requestIdleCallback' in window;
@@ -273,13 +286,15 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
       else window.clearTimeout(warmId as number);
     };
     const projectRoot = getProjectRootPath();
-    if (!projectRoot) return cancelWarm;
     let cancelled = false;
-    void loadProjectGlyphRegistryFromDisk(projectRoot).then((loaded) => {
-      if (!cancelled) setRegistry(loaded);
-    });
+    if (projectRoot) {
+      void loadProjectGlyphRegistryFromDisk(projectRoot).then((loaded) => {
+        if (!cancelled) setRegistry(loaded);
+      });
+    }
     return () => {
       cancelled = true;
+      glyphwikiCancelled = true;
       cancelWarm();
     };
   }, []);
@@ -292,7 +307,9 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
   const preview = useMemo(() => {
     if (!parts.every((part) => isSlotReady(part, registry))) return null;
     return previewComposerTree(operator, parts, registry, layoutBoxes);
-  }, [operator, parts, registry, layoutBoxes]);
+    // glyphwikiReady: re-run once the GlyphWiki index arrives, so its matches show.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [operator, parts, registry, layoutBoxes, glyphwikiReady]);
 
   const compositionIds = draftIds(operator, parts);
 
