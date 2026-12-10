@@ -362,7 +362,14 @@
         "occurrences": "Occurrences",
         "occurrences_searching": "Searching the project… ({{done}}/{{total}})",
         "occurrences_empty": "No tagged passages in this project.",
-        "occurrences_needs_project": "Open a project to list tagged passages."
+        "occurrences_needs_project": "Open a project to list tagged passages.",
+        "edit": "Edit",
+        "done": "Done",
+        "saving": "Saving…",
+        "saved": "Saved",
+        "invalid_year": "Enter the year as a number, such as 276 or 前221.",
+        "translation_needs_language": "Choose the language of this translation first.",
+        "save_failed": "Could not save: {{error}}"
       },
       "correction": {
         "title": "Correction",
@@ -972,6 +979,9 @@
           "precision_d_ca": "d. ca.",
           "precision_active_to": "to",
           "precision_active_to_ca": "to ca.",
+          "precision_not_before": "not before",
+          "precision_not_after": "not after",
+          "precision_work_ca": "ca.",
           "date_lifespan_warning": "This lifespan exceeds 150 years.",
           "accept_data": "Accept this date",
           "nationality": "Nationality",

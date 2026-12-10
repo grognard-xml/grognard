@@ -362,7 +362,14 @@
         "occurrences": "出現箇所",
         "occurrences_searching": "プロジェクトを検索しています…（{{done}}/{{total}}）",
         "occurrences_empty": "このプロジェクトにタグ付きの箇所はありません。",
-        "occurrences_needs_project": "タグ付きの箇所を表示するにはプロジェクトを開いてください。"
+        "occurrences_needs_project": "タグ付きの箇所を表示するにはプロジェクトを開いてください。",
+        "edit": "編集",
+        "done": "完了",
+        "saving": "保存しています…",
+        "saved": "保存しました",
+        "invalid_year": "年は数字で入力してください（例：276、前221）。",
+        "translation_needs_language": "先にこの翻訳の言語を選んでください。",
+        "save_failed": "保存できませんでした：{{error}}"
       },
       "correction": {
         "title": "訂正",
@@ -918,6 +925,9 @@
           "precision_d_ca": "d. ca.",
           "precision_active_to": "to",
           "precision_active_to_ca": "to ca.",
+          "precision_not_before": "以降",
+          "precision_not_after": "以前",
+          "precision_work_ca": "頃",
           "date_lifespan_warning": "This lifespan exceeds 150 years.",
           "accept_data": "この日付を承認",
           "nationality": "国籍",

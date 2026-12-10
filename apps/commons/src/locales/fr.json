@@ -763,6 +763,9 @@
           "precision_d_ca": "† vers",
           "precision_active_to": "à",
           "precision_active_to_ca": "à vers",
+          "precision_not_before": "pas avant",
+          "precision_not_after": "pas après",
+          "precision_work_ca": "vers",
           "date_lifespan_warning": "Cette durée de vie dépasse 150 ans.",
           "accept_data": "Accepter cette date",
           "nationality": "Nationalité",
@@ -1102,7 +1105,14 @@
         "occurrences": "Occurrences",
         "occurrences_searching": "Recherche dans le projet… ({{done}}/{{total}})",
         "occurrences_empty": "Aucun passage balisé dans ce projet.",
-        "occurrences_needs_project": "Ouvrez un projet pour lister les passages balisés."
+        "occurrences_needs_project": "Ouvrez un projet pour lister les passages balisés.",
+        "edit": "Modifier",
+        "done": "Terminé",
+        "saving": "Enregistrement…",
+        "saved": "Enregistré",
+        "invalid_year": "Saisissez l’année en chiffres, par exemple 276 ou 前221.",
+        "translation_needs_language": "Choisissez d’abord la langue de cette traduction.",
+        "save_failed": "Enregistrement impossible : {{error}}"
       },
       "orphan_keys": {
         "title": "Clés d'entités non résolues trouvées",

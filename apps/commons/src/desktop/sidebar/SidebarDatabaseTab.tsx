@@ -80,6 +80,12 @@ import {
 import { parseAuthorityUri } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/lookupResolve';
 import { backfillEntitiesSqlite } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/sqliteAuthorityBackfill';
 import { entitySummaryFromSqlite } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/sqliteSummary';
+import {
+  writeDescription,
+  writePrimaryName,
+  writeRomanized,
+} from '../databaseWindow/entityFieldWriters';
+import { isImeKeyboardEvent } from '../tagging/ime';
 import { autoSyncEntitiesToCentral } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/autoSync';
 import {
   PlaceComparisonMap,
@@ -327,6 +333,11 @@ const NON_PERSON_NAME_TYPES: NameTypeId[] = ['primary', 'romanization', 'transla
 type WorkDatePrecision = '' | 'not before' | 'ca.' | 'not after';
 
 const WORK_DATE_START_PRECISION_OPTIONS: WorkDatePrecision[] = ['', 'not before', 'ca.'];
+const WORK_PRECISION_LABEL_KEY: Record<Exclude<WorkDatePrecision, ''>, string> = {
+  'not before': 'precision_not_before',
+  'not after': 'precision_not_after',
+  'ca.': 'precision_work_ca',
+};
 const WORK_DATE_END_PRECISION_OPTIONS: WorkDatePrecision[] = ['', 'not after', 'ca.'];
 
 const WORK_TYPE_OPTIONS = ['book', 'chapter', 'poem', 'painting', 'object'] as const;
@@ -434,6 +445,7 @@ interface PendingValidation {
 interface EntityDescriptionEditorProps {
   initialValue: string;
   label: string;
+  onBlur?: (value: string) => void;
   onValueChange: (value: string) => void;
 }
 
@@ -444,9 +456,12 @@ interface EntityDescriptionEditorProps {
 const EntityDescriptionEditor = memo(function EntityDescriptionEditor({
   initialValue,
   label,
+  onBlur,
   onValueChange,
 }: EntityDescriptionEditorProps) {
   const [value, setValue] = useState(initialValue);
+  const atFocus = useRef(initialValue);
+  const skipSave = useRef(false);
 
   useEffect(() => {
     setValue(initialValue);
@@ -463,6 +478,39 @@ const EntityDescriptionEditor = memo(function EntityDescriptionEditor({
         const nextValue = event.target.value;
         setValue(nextValue);
         onValueChange(nextValue);
+      }}
+      onFocus={() => {
+        atFocus.current = value;
+        skipSave.current = false;
+      }}
+      onBlur={(event) => {
+        if (skipSave.current) {
+          skipSave.current = false;
+          return;
+        }
+        onBlur?.(event.target.value);
+      }}
+      onKeyDown={(event) => {
+        if (isImeKeyboardEvent(event)) {
+          event.stopPropagation();
+          return;
+        }
+        if (event.key === 'Escape') {
+          // Put back the value from before this edit, without saving, and keep
+          // the dialog open, as the name and romanization fields do.
+          event.preventDefault();
+          event.stopPropagation();
+          skipSave.current = true;
+          setValue(atFocus.current);
+          onValueChange(atFocus.current);
+          if (event.target instanceof HTMLElement) event.target.blur();
+          return;
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          // The handler sits on the field's wrapper; blur the input itself.
+          if (event.target instanceof HTMLElement) event.target.blur();
+        }
       }}
       sx={{ mt: 1 }}
     />
@@ -796,8 +844,10 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
   const [editCanonicalName, setEditCanonicalName] = useState('');
   const [editingName, setEditingName] = useState(false);
   const nameBeforeRename = useRef('');
+  const skipNameSave = useRef(false);
   const [editingRomanized, setEditingRomanized] = useState(false);
   const romanizedBeforeEdit = useRef('');
+  const skipRomanizedSave = useRef(false);
   const [editDescriptionSeed, setEditDescriptionSeed] = useState('');
   const editDescriptionRef = useRef('');
   const handleEditDescriptionChange = useCallback((value: string) => {
@@ -2196,44 +2246,87 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
   };
 
   const startRename = () => {
+    // A field closed by Escape may never have fired blur, which clears this.
+    skipNameSave.current = false;
     nameBeforeRename.current = editCanonicalName;
     setEditingName(true);
   };
 
+  const saveSidebarField = (
+    entityId: string,
+    write: (targetStore: EntityStore) => Promise<boolean>,
+  ) => {
+    const targetStore = resolveStoreFor(entityId);
+    if (!targetStore) return;
+    void (async () => {
+      try {
+        const changed = await write(targetStore);
+        if (!changed) return;
+        await refreshEditEntityFromSqlite(targetStore, entityId);
+        await refreshListEntityFromSqlite(targetStore, entityId);
+      } catch (error) {
+        notifyViaSnackbar({
+          message: t('LWC.desktop.database_window.save_failed', {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+          options: { variant: 'error' },
+        });
+      }
+    })();
+  };
+
   const acceptRename = () => {
-    const trimmed = editCanonicalName.trim();
-    setEditCanonicalName(trimmed || nameBeforeRename.current);
+    if (skipNameSave.current) {
+      skipNameSave.current = false;
+      setEditingName(false);
+      return;
+    }
+    const previous = nameBeforeRename.current.trim();
+    const next = editCanonicalName.trim() || previous;
+    setEditCanonicalName(next);
     setEditingName(false);
+    if (!editEntity || next === previous) return;
+    const id = editEntity.id;
+    saveSidebarField(id, (targetStore) => writePrimaryName(targetStore, id, next, previous));
   };
 
   const cancelRename = () => {
+    skipNameSave.current = true;
     setEditCanonicalName(nameBeforeRename.current);
     setEditingName(false);
   };
 
   const startRomanizedEdit = () => {
+    skipRomanizedSave.current = false;
     romanizedBeforeEdit.current = editRomanized;
     setEditingRomanized(true);
   };
 
   const acceptRomanizedEdit = () => {
-    setEditRomanized((value) => value.trim());
+    if (skipRomanizedSave.current) {
+      skipRomanizedSave.current = false;
+      setEditingRomanized(false);
+      return;
+    }
+    const previous = romanizedBeforeEdit.current.trim();
+    const next = editRomanized.trim();
+    setEditRomanized(next);
     setEditingRomanized(false);
+    if (!editEntity || next === previous) return;
+    const id = editEntity.id;
+    saveSidebarField(id, (targetStore) => writeRomanized(targetStore, id, next, previous));
   };
 
   const cancelRomanizedEdit = () => {
+    skipRomanizedSave.current = true;
     setEditRomanized(romanizedBeforeEdit.current);
     setEditingRomanized(false);
   };
 
   const saveEdit = () => {
-    if (!editEntity) return;
+    if (!editEntity || pendingValidations.length === 0) return;
     const id = editEntity.id;
     const validations = pendingValidations;
-    const canonicalName = editCanonicalName.trim();
-    const description = editDescriptionRef.current;
-    const romanized = editRomanized.trim();
-    const romanizedChanged = romanized !== (editEntity.romanized ?? '');
     setEditEntity(null);
     setPendingValidations([]);
     void (async () => {
@@ -2251,9 +2344,6 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
             await targetStore.sqliteValidateAssertion(id, validation.key);
           }
         }
-        if (canonicalName) await targetStore.sqliteRenamePrimaryName(id, canonicalName);
-        await targetStore.sqliteUpdateDescription(id, description);
-        if (romanizedChanged) await targetStore.sqliteSetRomanizedName(id, romanized);
       });
     })();
   };
@@ -3954,9 +4044,14 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                 onChange={(event) => setEditCanonicalName(event.target.value)}
                 onBlur={acceptRename}
                 onKeyDown={(event) => {
+                  if (isImeKeyboardEvent(event)) {
+                    event.stopPropagation();
+                    return;
+                  }
                   if (event.key === 'Enter') {
                     event.preventDefault();
-                    acceptRename();
+                    // The handler sits on the field's wrapper; blur the input itself.
+                    if (event.target instanceof HTMLElement) event.target.blur();
                   } else if (event.key === 'Escape') {
                     // Keep the Escape from also closing the dialog.
                     event.stopPropagation();
@@ -4001,9 +4096,14 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                     onChange={(event) => setEditRomanized(event.target.value)}
                     onBlur={acceptRomanizedEdit}
                     onKeyDown={(event) => {
+                      if (isImeKeyboardEvent(event)) {
+                        event.stopPropagation();
+                        return;
+                      }
                       if (event.key === 'Enter') {
                         event.preventDefault();
-                        acceptRomanizedEdit();
+                        // The handler sits on the field's wrapper; blur the input itself.
+                        if (event.target instanceof HTMLElement) event.target.blur();
                       } else if (event.key === 'Escape') {
                         event.stopPropagation();
                         cancelRomanizedEdit();
@@ -4556,6 +4656,13 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
           <EntityDescriptionEditor
             initialValue={editDescriptionSeed}
             label={t('LWC.desktop.sidebar.database.one_line_description')}
+            onBlur={(value) => {
+              if (!editEntity) return;
+              const id = editEntity.id;
+              saveSidebarField(id, (targetStore) =>
+                writeDescription(targetStore, id, value, editEntity.description ?? ''),
+              );
+            }}
             onValueChange={handleEditDescriptionChange}
           />
           {editEntity?.kind === 'thing' && (
@@ -4670,7 +4777,9 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                   >
                     {WORK_DATE_START_PRECISION_OPTIONS.map((option) => (
                       <MenuItem key={option || 'exact'} value={option}>
-                        {option || '—'}
+                        {option
+                          ? t(`LWC.desktop.sidebar.database.${WORK_PRECISION_LABEL_KEY[option]}`)
+                          : '—'}
                       </MenuItem>
                     ))}
                   </TextField>
@@ -4697,7 +4806,9 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                   >
                     {WORK_DATE_END_PRECISION_OPTIONS.map((option) => (
                       <MenuItem key={option || 'exact'} value={option}>
-                        {option || '—'}
+                        {option
+                          ? t(`LWC.desktop.sidebar.database.${WORK_PRECISION_LABEL_KEY[option]}`)
+                          : '—'}
                       </MenuItem>
                     ))}
                   </TextField>
@@ -5320,11 +5431,16 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setEditEntity(null)} disabled={backfillBusy}>
-            {t('LWC.desktop.sidebar.database.dialogs.cancel')}
+            {/* Fields save as you leave them; Cancel only discards queued assertions. */}
+            {pendingValidations.length > 0
+              ? t('LWC.desktop.sidebar.database.dialogs.cancel')
+              : t('LWC.desktop.sidebar.database.dialogs.close')}
           </Button>
-          <Button variant="contained" onClick={saveEdit} disabled={backfillBusy}>
-            {t('LWC.desktop.sidebar.database.save')}
-          </Button>
+          {pendingValidations.length > 0 && (
+            <Button variant="contained" onClick={saveEdit} disabled={backfillBusy}>
+              {t('LWC.desktop.sidebar.database.save')}
+            </Button>
+          )}
         </DialogActions>
       </Dialog>
 

@@ -294,6 +294,19 @@ export interface EntityFileApi {
     entityId: string;
     text: string;
   }) => Promise<boolean>;
+  entitySqliteRenameNameByText?: (input: {
+    databasePath: string;
+    entityId: string;
+    fromText: string;
+    toText: string;
+    nameType: string | null;
+  }) => Promise<boolean>;
+  entitySqliteRemoveTypedName?: (input: {
+    databasePath: string;
+    entityId: string;
+    text: string;
+    nameType: string | null;
+  }) => Promise<boolean>;
   entitySqliteSetRomanizedName?: (input: {
     databasePath: string;
     entityId: string;
@@ -1115,6 +1128,27 @@ export class EntityStore {
     });
   }
 
+  async sqliteRenameNameByText(input: {
+    entityId: string;
+    fromText: string;
+    toText: string;
+    nameType: string | null;
+  }): Promise<boolean> {
+    if (!this.api.entitySqliteRenameNameByText)
+      throw new Error('SQLite name rename is unavailable.');
+    return this.api.entitySqliteRenameNameByText({ databasePath: this.sqlitePath, ...input });
+  }
+
+  async sqliteRemoveTypedName(input: {
+    entityId: string;
+    text: string;
+    nameType: string | null;
+  }): Promise<boolean> {
+    if (!this.api.entitySqliteRemoveTypedName)
+      throw new Error('SQLite typed-name removal is unavailable.');
+    return this.api.entitySqliteRemoveTypedName({ databasePath: this.sqlitePath, ...input });
+  }
+
   async sqliteSetRomanizedName(entityId: string, text: string, language?: string): Promise<void> {
     if (!this.api.entitySqliteSetRomanizedName)
       throw new Error('SQLite romanized-name updates are unavailable.');
@@ -1822,6 +1856,12 @@ export function desktopEntityFileApi(): EntityFileApi | null {
       : undefined,
     entitySqliteRenamePrimaryName: rawApi.entitySqliteRenamePrimaryName
       ? (input) => rawApi.entitySqliteRenamePrimaryName!(input)
+      : undefined,
+    entitySqliteRenameNameByText: rawApi.entitySqliteRenameNameByText
+      ? (input) => rawApi.entitySqliteRenameNameByText!(input)
+      : undefined,
+    entitySqliteRemoveTypedName: rawApi.entitySqliteRemoveTypedName
+      ? (input) => rawApi.entitySqliteRemoveTypedName!(input)
       : undefined,
     entitySqliteSetRomanizedName: rawApi.entitySqliteSetRomanizedName
       ? (input) => rawApi.entitySqliteSetRomanizedName!(input)

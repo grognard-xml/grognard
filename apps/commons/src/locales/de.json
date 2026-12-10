@@ -401,6 +401,9 @@
           "precision_d_ca": "d. ca.",
           "precision_active_to": "bis",
           "precision_active_to_ca": "bis ca.",
+          "precision_not_before": "nicht vor",
+          "precision_not_after": "nicht nach",
+          "precision_work_ca": "ca.",
           "date_lifespan_warning": "Diese Lebensspanne überschreitet 150 Jahre.",
           "accept_data": "Dieses Datum akzeptieren",
           "nationality": "Nationalität",
@@ -615,7 +618,14 @@
         "occurrences": "Belege",
         "occurrences_searching": "Projekt wird durchsucht… ({{done}}/{{total}})",
         "occurrences_empty": "Keine ausgezeichneten Stellen in diesem Projekt.",
-        "occurrences_needs_project": "Öffnen Sie ein Projekt, um ausgezeichnete Stellen aufzulisten."
+        "occurrences_needs_project": "Öffnen Sie ein Projekt, um ausgezeichnete Stellen aufzulisten.",
+        "edit": "Bearbeiten",
+        "done": "Fertig",
+        "saving": "Wird gespeichert…",
+        "saved": "Gespeichert",
+        "invalid_year": "Geben Sie das Jahr als Zahl ein, etwa 276 oder 前221.",
+        "translation_needs_language": "Wählen Sie zuerst die Sprache dieser Übersetzung.",
+        "save_failed": "Speichern fehlgeschlagen: {{error}}"
       },
       "correction": {
         "title": "Korrektur",

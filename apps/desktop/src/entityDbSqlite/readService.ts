@@ -163,6 +163,23 @@ export interface EntitySqliteRenamePrimaryNameRequest {
   text: string;
 }
 
+export interface EntitySqliteRenameNameByTextRequest {
+  databasePath: string;
+  entityId: string;
+  fromText: string;
+  toText: string;
+  /** `translation` updates a gloss. Null is a name stored with no type. */
+  nameType: string | null;
+}
+
+export interface EntitySqliteRemoveTypedNameRequest {
+  databasePath: string;
+  entityId: string;
+  text: string;
+  /** `translation` removes a gloss. Null is a name stored with no type. */
+  nameType: string | null;
+}
+
 export interface EntitySqliteSetOriginReferenceRequest {
   databasePath: string;
   entityId: string;
@@ -742,6 +759,31 @@ export async function renameEntitySqlitePrimaryName(
   return (await repositoryFor(request.databasePath)).renamePrimaryName(
     request.entityId,
     request.text,
+  );
+}
+
+export async function renameEntitySqliteNameByText(
+  request: EntitySqliteRenameNameByTextRequest,
+): Promise<boolean> {
+  if (!validDatabasePath(request.databasePath))
+    throw new Error('Invalid entity SQLite database path.');
+  return (await repositoryFor(request.databasePath)).renameNameByText(
+    request.entityId,
+    request.fromText,
+    request.toText,
+    request.nameType,
+  );
+}
+
+export async function removeEntitySqliteTypedName(
+  request: EntitySqliteRemoveTypedNameRequest,
+): Promise<boolean> {
+  if (!validDatabasePath(request.databasePath))
+    throw new Error('Invalid entity SQLite database path.');
+  return (await repositoryFor(request.databasePath)).removeTypedName(
+    request.entityId,
+    request.text,
+    request.nameType,
   );
 }
 

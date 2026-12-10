@@ -1,10 +1,10 @@
 # Database window: read, edit, curate
 
-**Status (2026-12-10):** Draft. **Phases 1 (browse chrome), 2 (reading card), and 3 (corpus occurrences) are done.** Active redesign of the shipped Database window. The window already lists, searches, and displays entities (V0–V4 in [entity-database-viewer-planning.md](entity-database-viewer-planning.md)). This doc is about how that window should feel in daily scholarly use. Companion to [entity-fast-entry-planning.md](entity-fast-entry-planning.md) (spreadsheet-style bulk edit; deferred to phase 7 here).
+**Status (2026-12-10):** Draft. **Phases 1 (browse chrome), 2 (reading card), 3 (corpus occurrences), and 4 (edit mode) are done.** Active redesign of the shipped Database window. The window already lists, searches, and displays entities (V0–V4 in [entity-database-viewer-planning.md](entity-database-viewer-planning.md)). This doc is about how that window should feel in daily scholarly use. Companion to [entity-fast-entry-planning.md](entity-fast-entry-planning.md) (spreadsheet-style bulk edit; deferred to phase 7 here).
 
 ## 1. Why this doc exists
 
-The Database window is the place to consult a person, place, text, or other entity outside the XML editor. Phase 1 moved maintenance into the Issues review and turned the entity list into a compact table. Phase 2 replaces the open record with a reading card: empty sections are hidden, date qualifiers are kept, and authority ids that have a public page open outward. The merge queue still uses the comparison card. Phase 3 lists every tagged passage of the selected entity in the right column and opens the editor on the one you choose.
+The Database window is the place to consult a person, place, text, or other entity outside the XML editor. Phase 1 moved maintenance into the Issues review and turned the entity list into a compact table. Phase 2 replaces the open record with a reading card: empty sections are hidden, date qualifiers are kept, and authority ids that have a public page open outward. The merge queue still uses the comparison card. Phase 3 lists every tagged passage of the selected entity in the right column and opens the editor on the one you choose. Phase 4 adds Edit on the centre card: one field saves itself, and the last saved field can be undone.
 
 Two activities are different, and they need different presentations of the same record:
 
@@ -57,7 +57,7 @@ The open record is `EntityReadingCard`. It is a separate presentation from `Enti
 
 The reading card shows a large primary name, romanization, and one subtitle: the date line, then the first nationality for a person. Empty sections are absent. Every other name is a labelled line (`name_types` strings such as “Courtesy name (字)”): family and given names, romanizations after the first, and untyped names under “unclassified”. Each name keeps its `lang`, so Japanese names get Japanese glyph shapes and Tibetan names a Tibetan font and a taller line. Lists use 、 when every value is Chinese or Japanese, the shad when every value is Tibetan (provisional, pending review by a reader of Tibetan), and a comma otherwise.
 
-Birth, death, and floruit qualifiers come from the same active assertions the sidebar edits. Dates follow the project's date-format settings for the interface language (`dateFormatSettings`), so Chinese and Japanese read 前551～前479年 and 生於約276年. Tibetan has no date-format bucket yet and uses the English one. Authority chips call `authorityLookupUrl` and `openExternalUrl`; an id with no public page stays plain text. Project and central keys are captions. Corpus passages are listed in the right column, above notes.
+Birth, death, and floruit qualifiers come from the same active assertions the sidebar edits. Dates follow the project's date-format settings for the interface language (`dateFormatSettings`), so Chinese and Japanese read 前551～前479年 and 生於約276年. Tibetan has no date-format bucket yet and uses the English one. Authority chips call `authorityLookupUrl` and `openExternalUrl`; an id with no public page stays plain text. Project and central keys are captions. Corpus passages are listed in the right column, above notes. Edit replaces the card with a compact form. Each field saves when you leave it. Roles, origins, nationalities, noble titles, and authors stay as text until phase 5.
 
 ### 3.4 Search
 
@@ -140,7 +140,11 @@ Do 1–3 before adding fields or a new curation workspace. Phase 3 is ahead of t
 
 ### Phase 4 — Edit mode, autosave, keyboard
 
-**Change.** A view/edit switch on the centre card. Edit mode writes one field through the existing `EntityStore` methods. Autosave with a discreet indicator. Undo of the last saved field. Keyboard navigation inside the form.
+**Status: Done (2026-12-10).**
+
+**Change.** A view/edit switch on the centre card. Edit mode writes one field through the existing `EntityStore` methods, plus an in-place rename (`sqliteRenameNameByText`) so a courtesy name keeps its origin. Autosave with a discreet indicator. Undo of the last saved field. Keyboard navigation inside the form.
+
+**Sidebar.** Primary name, romanization, and description save when you leave the field, through the same writers as this window. The Save button remains only while authority assertions are queued, and it writes only those acceptances. Name type, dates, and work type already saved on their own and still do.
 
 Shortcuts, checked against [keyboard-shortcuts.md](keyboard-shortcuts.md). Several of the first-draft bindings are already global and must not be reused as-is:
 
@@ -165,7 +169,7 @@ Field keys, only while a field in this window is being edited:
 
 **Impact.** Very high, and the first phase that touches save behaviour. Notes already autosave; this phase extends that pattern to structured fields.
 
-**Done when.** Changing a courtesy name does not require a Save button. Escape during composition does not write. Undo restores the previous saved value of that field. The sidebar form can save a field the same way, or it still has Save and the window is the only autosave surface — pick one in implementation and record it here. Default preference: both surfaces call the same per-field writers; the sidebar loses its batch Save once those writers are covered.
+**Done when.** Changing a courtesy name does not require a Save button. Escape during composition does not write. Undo restores the previous saved value of that field. Both surfaces call the same per-field writers. The sidebar Save button remains only for queued authority assertions, as recorded above.
 
 ### Phase 5 — Repeatable fields, then links
 

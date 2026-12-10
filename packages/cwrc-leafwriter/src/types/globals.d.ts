@@ -226,6 +226,19 @@ declare global {
       entityId: string;
       text: string;
     }) => Promise<boolean>;
+    entitySqliteRenameNameByText?: (request: {
+      databasePath: string;
+      entityId: string;
+      fromText: string;
+      toText: string;
+      nameType: string | null;
+    }) => Promise<boolean>;
+    entitySqliteRemoveTypedName?: (request: {
+      databasePath: string;
+      entityId: string;
+      text: string;
+      nameType: string | null;
+    }) => Promise<boolean>;
     entitySqliteSetRomanizedName?: (request: {
       databasePath: string;
       entityId: string;

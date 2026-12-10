@@ -19,6 +19,7 @@ This document lists all keyboard shortcuts available in Leaf Writer.
 - [Translation Pane](#translation-pane)
 - [Disambiguation Panel](#disambiguation-panel)
 - [Date Curator Panel](#date-curator-panel)
+- [Database Window](#database-window)
 
 ---
 
@@ -261,6 +262,23 @@ These shortcuts work in the Auto-Tagging review panel (for AI suggestions, dicti
 
 ---
 
+## Database Window
+
+These shortcuts work only while the Database window is open. They are not bound to Find (`Cmd/Ctrl+F`), New File (`Cmd/Ctrl+N`), or Duplicate.
+
+| Shortcut                            | Action                                                                                                |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `Cmd/Ctrl + E`                      | Switch between the reading card and the edit form                                                     |
+| `Cmd/Ctrl + Up` / `Cmd/Ctrl + Down` | Previous / next entity in the current list                                                            |
+| `Cmd/Ctrl + Z`                      | Undo the last saved field, while a field in this window is focused. A second press restores the edit. |
+| `Enter`                             | Save a single-line field and leave it                                                                 |
+| `Escape`                            | Restore the value the field had when you entered it, without saving                                   |
+| `Tab` / `Shift + Tab`               | Leave the field (which saves it) and move to the next or previous one                                 |
+
+Enter, Escape, and these shortcuts do nothing while a Chinese or Japanese input method is still composing.
+
+---
+
 ## Summary by Context
 
 ### Menu Bar Shortcuts
@@ -280,6 +298,7 @@ These shortcuts work in the Auto-Tagging review panel (for AI suggestions, dicti
 - **Find/XPath**: `Arrow` keys for navigation, `Enter` to jump
 - **Explorer**: `Arrow` keys, `Enter`, `F2`, `Delete`
 - **Review**: `j`/`k` for navigation, `a`/`r`/`x` for accept/reject, `u` to undecide
+- **Database window**: `Cmd/Ctrl+E` view/edit, `Cmd/Ctrl+Up`/`Down` previous/next entity, `Cmd/Ctrl+Z` undo the last saved field while a field is focused
 
 ### Formatting (Translation Pane)
 
@@ -288,4 +307,4 @@ These shortcuts work in the Auto-Tagging review panel (for AI suggestions, dicti
 
 ---
 
-_Last updated: 2026-07-09_
+_Last updated: 2026-12-10_

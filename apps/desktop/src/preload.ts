@@ -721,6 +721,12 @@ export interface ElectronAPI {
   entitySqliteRenamePrimaryName: (
     request: import('./entityDbSqlite/readService').EntitySqliteRenamePrimaryNameRequest,
   ) => Promise<boolean>;
+  entitySqliteRenameNameByText: (
+    request: import('./entityDbSqlite/readService').EntitySqliteRenameNameByTextRequest,
+  ) => Promise<boolean>;
+  entitySqliteRemoveTypedName: (
+    request: import('./entityDbSqlite/readService').EntitySqliteRemoveTypedNameRequest,
+  ) => Promise<boolean>;
   entitySqliteSetRomanizedName: (
     request: import('./entityDbSqlite/readService').EntitySqliteSetRomanizedNameRequest,
   ) => Promise<void>;
@@ -1328,6 +1334,10 @@ const electronAPI: ElectronAPI = {
     ipcRenderer.invoke('entitySqlite:setOriginReference', request),
   entitySqliteRenamePrimaryName: (request) =>
     ipcRenderer.invoke('entitySqlite:renamePrimaryName', request),
+  entitySqliteRenameNameByText: (request) =>
+    ipcRenderer.invoke('entitySqlite:renameNameByText', request),
+  entitySqliteRemoveTypedName: (request) =>
+    ipcRenderer.invoke('entitySqlite:removeTypedName', request),
   entitySqliteSetRomanizedName: (request) =>
     ipcRenderer.invoke('entitySqlite:setRomanizedName', request),
   entitySqliteAutoCleanNames: (request) =>

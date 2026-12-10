@@ -1,0 +1,274 @@
+import type { EntitySummary } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/entityOps';
+import {
+  FieldInputError,
+  applyFieldUndo,
+  parseYearInput,
+  workDatesFromEntity,
+  writeWorkDates,
+  type WorkDateDraft,
+  editNameRows,
+  fieldUndo,
+  personDatesFromEntity,
+  writePersonDates,
+  writeTypedName,
+  type EntityFieldStore,
+} from './entityFieldWriters';
+
+const entity = (overrides: Partial<EntitySummary>): EntitySummary =>
+  ({
+    id: 'person-51',
+    kind: 'person',
+    names: ['郭璞'],
+    nameEntries: [{ text: '郭璞', lang: 'zh', type: 'primary' }],
+    romanized: null,
+    description: null,
+    subtype: null,
+    authorities: [],
+    familyName: null,
+    givenName: null,
+    startYear: null,
+    endYear: null,
+    workDate: null,
+    workType: null,
+    nationalities: [],
+    placesOfOrigin: [],
+    authors: [],
+    nobleTitles: [],
+    roles: [],
+    origins: [],
+    rejectedCount: 0,
+    rejectedAssertions: [],
+    rejectedConcordances: [],
+    assertions: [],
+    ...overrides,
+  }) as EntitySummary;
+
+describe('editNameRows', () => {
+  it('gives a person one blank courtesy row and keeps an existing art name', () => {
+    const rows = editNameRows(
+      entity({
+        nameEntries: [
+          { text: '郭璞', lang: 'zh', type: 'primary' },
+          { text: '景純', lang: 'zh', type: 'art' },
+        ],
+      }),
+    );
+    expect(rows.find((row) => row.type === 'courtesy')).toEqual({
+      type: 'courtesy',
+      text: '',
+      lang: null,
+    });
+    expect(rows.filter((row) => row.type === 'art')).toEqual([
+      { type: 'art', text: '景純', lang: 'zh' },
+    ]);
+    expect(rows.filter((row) => row.type === 'courtesy')).toHaveLength(1);
+  });
+
+  it('does not offer a courtesy name on a place', () => {
+    const rows = editNameRows(entity({ kind: 'place' }));
+    expect(rows.map((row) => row.type)).toEqual(['translation', 'variant']);
+  });
+});
+
+describe('writeTypedName', () => {
+  const store = () =>
+    ({
+      sqliteRenameNameByText: jest.fn().mockResolvedValue(true),
+      sqliteAddName: jest.fn().mockResolvedValue({}),
+      sqliteRemoveTypedName: jest.fn().mockResolvedValue(true),
+      sqliteUpdateNames: jest.fn().mockResolvedValue(1),
+    }) as unknown as EntityFieldStore & {
+      sqliteRenameNameByText: jest.Mock;
+      sqliteAddName: jest.Mock;
+      sqliteRemoveTypedName: jest.Mock;
+    };
+
+  it('renames a courtesy name in place', async () => {
+    const fake = store();
+    const wrote = await writeTypedName(
+      fake,
+      'person-51',
+      { type: 'courtesy', text: '景纯', lang: 'zh' },
+      { type: 'courtesy', text: '景純', lang: 'zh' },
+    );
+    expect(wrote).toBe(true);
+    expect(fake.sqliteRenameNameByText).toHaveBeenCalledWith({
+      entityId: 'person-51',
+      fromText: '景純',
+      toText: '景纯',
+      nameType: 'courtesy',
+    });
+    expect(fake.sqliteAddName).not.toHaveBeenCalled();
+    expect(fake.sqliteRemoveTypedName).not.toHaveBeenCalled();
+  });
+
+  it('does not write when the text is unchanged', async () => {
+    const fake = store();
+    const wrote = await writeTypedName(
+      fake,
+      'person-51',
+      { type: 'courtesy', text: '景純', lang: null },
+      { type: 'courtesy', text: '景純', lang: null },
+    );
+    expect(wrote).toBe(false);
+    expect(fake.sqliteRenameNameByText).not.toHaveBeenCalled();
+  });
+});
+
+describe('person dates', () => {
+  it('reads floruit from the work-date row', () => {
+    expect(
+      personDatesFromEntity({
+        startYear: 276,
+        endYear: 324,
+        workDate: { startYear: 276, endYear: 324, startPrecision: 'fl.', endPrecision: null },
+        assertions: [],
+      }),
+    ).toMatchObject({ birthYear: '276', birthPrecision: 'fl.', deathYear: '324' });
+  });
+
+  it('writes floruit by clearing birth and death', async () => {
+    const setDate = jest.fn().mockResolvedValue(undefined);
+    const setWork = jest.fn().mockResolvedValue(undefined);
+    const fake = {
+      sqliteSetUserDate: setDate,
+      sqliteSetUserWorkDate: setWork,
+    } as unknown as EntityFieldStore;
+    const previous = {
+      birthYear: '276',
+      birthBce: false,
+      birthPrecision: 'b.',
+      deathYear: '324',
+      deathBce: false,
+      deathPrecision: 'd.',
+    };
+    const next = { ...previous, birthPrecision: 'fl.' };
+    expect(await writePersonDates(fake, 'person-51', next, previous)).toBe(true);
+    expect(setDate).toHaveBeenCalledWith({
+      entityId: 'person-51',
+      part: 'birth',
+      year: null,
+      precision: null,
+    });
+    expect(setWork).toHaveBeenCalledWith({
+      entityId: 'person-51',
+      startYear: 276,
+      endYear: 324,
+      startPrecision: 'fl.',
+      endPrecision: null,
+    });
+  });
+});
+
+describe('applyFieldUndo', () => {
+  it('writes the previous value, then the edited value on the next press', async () => {
+    const calls: string[] = [];
+    const slot = fieldUndo(
+      'person-51',
+      async () => {
+        calls.push('previous');
+      },
+      async () => {
+        calls.push('current');
+      },
+    );
+    const once = await applyFieldUndo(slot);
+    const twice = await applyFieldUndo(once);
+    expect(calls).toEqual(['previous', 'current']);
+    expect(twice.undone).toBe(false);
+  });
+});
+
+describe('year input', () => {
+  it('reads plain, full-width, and marked years', () => {
+    expect(parseYearInput('276', false)).toBe(276);
+    expect(parseYearInput('２７６', false)).toBe(276);
+    expect(parseYearInput(' 276年 ', false)).toBe(276);
+    expect(parseYearInput('前221', false)).toBe(-221);
+    expect(parseYearInput('公元前221年', false)).toBe(-221);
+    expect(parseYearInput('221 BCE', false)).toBe(-221);
+    expect(parseYearInput('－221', false)).toBe(-221);
+    expect(parseYearInput('221', true)).toBe(-221);
+    expect(parseYearInput('', true)).toBeNull();
+  });
+
+  it('refuses anything else instead of clearing the date', () => {
+    expect(() => parseYearInput('約276', false)).toThrow(FieldInputError);
+    expect(() => parseYearInput('276?', false)).toThrow(FieldInputError);
+  });
+
+  it('writes nothing when a year cannot be read', async () => {
+    const setDate = jest.fn().mockResolvedValue(undefined);
+    const fake = {
+      sqliteSetUserDate: setDate,
+      sqliteSetUserWorkDate: jest.fn(),
+    } as unknown as EntityFieldStore;
+    const previous = personDatesFromEntity(entity({ startYear: 276, endYear: 324 }));
+    await expect(
+      writePersonDates(fake, 'person-51', { ...previous, deathYear: 'x324' }, previous),
+    ).rejects.toThrow(FieldInputError);
+    expect(setDate).not.toHaveBeenCalled();
+  });
+});
+
+describe('BCE dates', () => {
+  it('keeps a BCE floruit BCE when another part of the dates changes', async () => {
+    const setWork = jest.fn().mockResolvedValue(undefined);
+    const fake = {
+      sqliteSetUserDate: jest.fn().mockResolvedValue(undefined),
+      sqliteSetUserWorkDate: setWork,
+    } as unknown as EntityFieldStore;
+    const previous = personDatesFromEntity({
+      startYear: -350,
+      endYear: -300,
+      workDate: { startYear: -350, endYear: -300, startPrecision: 'fl.', endPrecision: null },
+      assertions: [],
+    });
+    expect(previous).toMatchObject({ birthYear: '350', birthBce: true, deathBce: true });
+    await writePersonDates(fake, 'person-51', { ...previous, deathYear: '290' }, previous);
+    expect(setWork).toHaveBeenCalledWith(
+      expect.objectContaining({ startYear: -350, endYear: -290, startPrecision: 'fl.' }),
+    );
+  });
+
+  it('keeps a BCE work date BCE', async () => {
+    const setWork = jest.fn().mockResolvedValue(undefined);
+    const fake = { sqliteSetUserWorkDate: setWork } as unknown as EntityFieldStore;
+    const previous: WorkDateDraft = workDatesFromEntity({
+      startYear: -500,
+      endYear: -479,
+      workDate: { startYear: -500, endYear: -479, startPrecision: null, endPrecision: null },
+    });
+    expect(previous).toMatchObject({ startYear: '500', startBce: true, endBce: true });
+    await writeWorkDates(fake, 'work-1', { ...previous, startPrecision: 'ca.' }, previous);
+    expect(setWork).toHaveBeenCalledWith(
+      expect.objectContaining({ startYear: -500, endYear: -479, startPrecision: 'ca.' }),
+    );
+  });
+});
+
+describe('typed names', () => {
+  it('removes only the cleared row type, and asks for a translation language', async () => {
+    const remove = jest.fn().mockResolvedValue(true);
+    const fake = { sqliteRemoveTypedName: remove } as unknown as EntityFieldStore;
+    await writeTypedName(
+      fake,
+      'person-51',
+      { type: 'dharma', text: '', lang: null },
+      { type: 'dharma', text: '玄奘', lang: null },
+    );
+    expect(remove).toHaveBeenCalledWith({
+      entityId: 'person-51',
+      text: '玄奘',
+      nameType: 'dharma',
+    });
+    await expect(
+      writeTypedName(
+        fake,
+        'person-51',
+        { type: 'translation', text: 'Guo Pu', lang: '' },
+        { type: 'translation', text: '', lang: '' },
+      ),
+    ).rejects.toThrow(FieldInputError);
+  });
+});

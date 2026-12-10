@@ -3953,13 +3953,213 @@ export class EntitySqliteRepository {
         [trimmed, now, primary.id],
       );
       const duplicates = (await this.activeBackend.all(
-        `SELECT id FROM entity_names
+        `SELECT id, origin FROM entity_names
            WHERE entity_id = ? AND text = ? AND status = 'active' AND id != ?`,
         [entityId, trimmed, primary.id],
-      )) as { id: number }[];
+      )) as { id: number; origin: SqliteValueOrigin }[];
       for (const duplicate of duplicates) {
-        await this.activeBackend.run('DELETE FROM entity_names WHERE id = ?', [duplicate.id]);
+        await this.retireNameRow(
+          'entity_names',
+          entityId,
+          duplicate,
+          'withdrawn',
+          'rename-duplicate',
+          now,
+        );
       }
+      await this.normalizeEntityNameIntegrity(entityId, now);
+      await this.bumpEntity(entityId, now);
+      return true;
+    });
+  }
+
+  /**
+   * Retire a name or gloss row: a user's own row is deleted; one that came
+   * from an authority or the XML is marked and tombstoned, so a later harvest
+   * or sync does not bring it back.
+   */
+  private async retireNameRow(
+    table: 'entity_names' | 'entity_translations',
+    entityId: string,
+    row: { id: number; origin: SqliteValueOrigin },
+    status: 'withdrawn' | 'rejected',
+    reason: string,
+    now: string,
+  ): Promise<void> {
+    if (row.origin === 'user') {
+      await this.activeBackend.run(`DELETE FROM ${table} WHERE id = ?`, [row.id]);
+      return;
+    }
+    await this.activeBackend.run(`UPDATE ${table} SET status = ?, updated_at = ? WHERE id = ?`, [
+      status,
+      now,
+      row.id,
+    ]);
+    await this.activeBackend.run(
+      `INSERT OR IGNORE INTO entity_tombstones
+           (entity_id, table_name, row_id, reason, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      [entityId, table, row.id, reason, now],
+    );
+  }
+
+  /**
+   * Rows of one name type, never the primary name. Null (and an empty type,
+   * which auto-clean treats the same) is a name stored with no type.
+   */
+  private typedNameClause(nameType: string | null): { sql: string; params: string[] } {
+    return nameType == null
+      ? { sql: "(name_type IS NULL OR TRIM(name_type) = '') AND is_primary = 0", params: [] }
+      : { sql: 'name_type = ? AND is_primary = 0', params: [nameType] };
+  }
+
+  /**
+   * Change the letters of one active name without replacing the row.
+   * Type, language, and origin stay as they were. `nameType` picks the row:
+   * `translation` is a gloss, and null is a name stored with no type.
+   * If the new text already exists with that type, one row is kept: the
+   * primary name or an authority's row over the user's own.
+   */
+  async renameNameByText(
+    entityId: string,
+    fromText: string,
+    toText: string,
+    nameType: string | null,
+    now = nowIso(),
+  ): Promise<boolean> {
+    const from = cleanEntityName(fromText);
+    const to = cleanEntityName(toText);
+    if (!from || !to || from === to) return false;
+    return this.transaction(async () => {
+      if (nameType === 'translation') {
+        const rows = (await this.activeBackend.all(
+          `SELECT id, language, origin FROM entity_translations
+             WHERE entity_id = ? AND text = ? AND status = 'active'`,
+          [entityId, from],
+        )) as { id: number; language: string; origin: SqliteValueOrigin }[];
+        if (rows.length === 0) return false;
+        for (const row of rows) {
+          await this.activeBackend.run(
+            'UPDATE entity_translations SET text = ?, updated_at = ? WHERE id = ?',
+            [to, now, row.id],
+          );
+          const duplicates = (await this.activeBackend.all(
+            `SELECT id, origin FROM entity_translations
+               WHERE entity_id = ? AND text = ? AND language = ? AND status = 'active' AND id != ?`,
+            [entityId, to, row.language, row.id],
+          )) as { id: number; origin: SqliteValueOrigin }[];
+          for (const duplicate of duplicates) {
+            const keepDuplicate = duplicate.origin !== 'user' && row.origin === 'user';
+            await this.retireNameRow(
+              'entity_translations',
+              entityId,
+              keepDuplicate ? row : duplicate,
+              'withdrawn',
+              'rename-duplicate',
+              now,
+            );
+            if (keepDuplicate) break;
+          }
+        }
+        await this.bumpEntity(entityId, now);
+        return true;
+      }
+
+      const clause = this.typedNameClause(nameType);
+      const rows = (await this.activeBackend.all(
+        `SELECT id, name_type, origin FROM entity_names
+           WHERE entity_id = ? AND text = ? AND status = 'active' AND ${clause.sql}
+           ORDER BY id`,
+        [entityId, from, ...clause.params],
+      )) as { id: number; name_type: string | null; origin: SqliteValueOrigin }[];
+      if (rows.length === 0) return false;
+      for (const row of rows) {
+        await this.activeBackend.run(
+          'UPDATE entity_names SET text = ?, updated_at = ? WHERE id = ?',
+          [to, now, row.id],
+        );
+        await this.syncPersonNameScalars(entityId, to, row.name_type, now);
+        const sameType =
+          nameType == null ? "(name_type IS NULL OR TRIM(name_type) = '')" : 'name_type = ?';
+        const duplicates = (await this.activeBackend.all(
+          `SELECT id, origin, is_primary FROM entity_names
+             WHERE entity_id = ? AND text = ? AND status = 'active' AND id != ? AND ${sameType}`,
+          [entityId, to, row.id, ...clause.params],
+        )) as { id: number; origin: SqliteValueOrigin; is_primary: number }[];
+        for (const duplicate of duplicates) {
+          const keepDuplicate =
+            duplicate.is_primary === 1 || (duplicate.origin !== 'user' && row.origin === 'user');
+          await this.retireNameRow(
+            'entity_names',
+            entityId,
+            keepDuplicate ? row : duplicate,
+            'withdrawn',
+            'rename-duplicate',
+            now,
+          );
+          if (keepDuplicate) break;
+        }
+      }
+      await this.normalizeEntityNameIntegrity(entityId, now);
+      await this.bumpEntity(entityId, now);
+      return true;
+    });
+  }
+
+  /**
+   * Remove the active names with this text and this type only. The primary
+   * name, and the same text under another type, are left alone.
+   */
+  async removeTypedName(
+    entityId: string,
+    text: string,
+    nameType: string | null,
+    now = nowIso(),
+  ): Promise<boolean> {
+    const target = cleanEntityName(text);
+    if (!target) return false;
+    return this.transaction(async () => {
+      if (nameType === 'translation') {
+        const rows = (await this.activeBackend.all(
+          `SELECT id, origin FROM entity_translations
+             WHERE entity_id = ? AND text = ? AND status = 'active'`,
+          [entityId, target],
+        )) as { id: number; origin: SqliteValueOrigin }[];
+        for (const row of rows) {
+          await this.retireNameRow(
+            'entity_translations',
+            entityId,
+            row,
+            'rejected',
+            'user-deleted',
+            now,
+          );
+        }
+        if (rows.length > 0) await this.bumpEntity(entityId, now);
+        return rows.length > 0;
+      }
+
+      const clause = this.typedNameClause(nameType);
+      const rows = (await this.activeBackend.all(
+        `SELECT id, origin, name_type, name_role FROM entity_names
+           WHERE entity_id = ? AND text = ? AND status = 'active' AND ${clause.sql}`,
+        [entityId, target, ...clause.params],
+      )) as {
+        id: number;
+        origin: SqliteValueOrigin;
+        name_type: string | null;
+        name_role: string;
+      }[];
+      for (const row of rows) {
+        await this.retireNameRow('entity_names', entityId, row, 'rejected', 'user-deleted', now);
+        const removedType =
+          normalizePersonNameType(row.name_type) ??
+          (row.name_role === 'family' || row.name_role === 'given' ? row.name_role : null);
+        if (removedType === 'family' || removedType === 'given') {
+          await this.syncPersonNameScalarsAfterTypeChange(entityId, target, removedType, null, now);
+        }
+      }
+      if (rows.length === 0) return false;
       await this.normalizeEntityNameIntegrity(entityId, now);
       await this.bumpEntity(entityId, now);
       return true;

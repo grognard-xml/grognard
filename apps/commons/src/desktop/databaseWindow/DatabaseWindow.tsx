@@ -92,6 +92,7 @@ import { backfillEntitiesSqlite } from '../../../../../packages/cwrc-leafwriter/
 import { refreshCbdbConcordanceSqlite } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/cbdbConcordance';
 import { AUTHORITY_PACKS } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/packPaths';
 import { packRowsByIdsReader } from '../../../../../packages/cwrc-leafwriter/src/services/authority-pack-lookup';
+import { entitySummaryFromSqlite } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/sqliteSummary';
 import {
   PlaceComparisonMap,
   type MapPin,
@@ -99,8 +100,11 @@ import {
 import { useActions, useAppState } from '@src/overmind';
 import { BackgroundJobBanner, useBackgroundJob, yieldToUi } from './BackgroundJobBanner';
 import { EntityCompareCard } from './EntityCompareCard';
+import { EntityEditCard } from './EntityEditCard';
 import { EntityOccurrencePanel } from './EntityOccurrencePanel';
 import { EntityReadingCard } from './EntityReadingCard';
+import { applyFieldUndo, type FieldUndo } from './entityFieldWriters';
+import { isImeKeyboardEvent } from '../tagging/ime';
 import { EntityNoteEditor } from './EntityNoteEditor';
 import { loadDatabaseWindowEntities } from './loadEntities';
 
@@ -131,6 +135,8 @@ const COLUMN_LABEL_KEY: Record<DatabaseListColumnId, string> = {
 
 interface DatabaseEntityRowData {
   entities: EntitySummary[];
+  /** Rows saved in the edit form since the list was last sorted. */
+  rowPatches: ReadonlyMap<string, EntitySummary>;
   columns: DatabaseListColumnId[];
   selectedIdSet: Set<string>;
   onSelect: (id: string, event: React.MouseEvent) => void;
@@ -161,6 +167,8 @@ const DATABASE_ENTITY_ROW_SX = {
 /** Arrow keys move a divider or column edge by this many px; with Shift, by the larger step. */
 const PANE_KEY_STEP = 16;
 const PANE_KEY_STEP_LARGE = 64;
+
+const NO_ROW_PATCHES: ReadonlyMap<string, EntitySummary> = new Map();
 
 /** CSS variable holding the table's column template, shared by header and rows. */
 const LIST_GRID_VAR = '--db-list-grid';
@@ -244,8 +252,10 @@ function DatabaseEntityRow({
   columns,
   selectedIdSet,
   onSelect,
+  rowPatches,
 }: RowComponentProps<DatabaseEntityRowData>) {
-  const entity = entities[index];
+  const listed = entities[index];
+  const entity = listed ? (rowPatches.get(listed.id) ?? listed) : undefined;
   if (!entity) return null;
   return (
     <ListItemButton
@@ -280,8 +290,10 @@ const DatabaseEntityList = memo(function DatabaseEntityList({
   onSelect,
   onSelectAllFiltered,
   onClearSelection,
+  rowPatches,
 }: {
   entities: EntitySummary[];
+  rowPatches: ReadonlyMap<string, EntitySummary>;
   filtered: EntitySummary[];
   selectedIds: string[];
   loading: boolean;
@@ -358,8 +370,8 @@ const DatabaseEntityList = memo(function DatabaseEntityList({
     [columns, setColumnWidth],
   );
   const rowProps = useMemo(
-    () => ({ entities: filtered, columns, selectedIdSet, onSelect }),
-    [filtered, columns, selectedIdSet, onSelect],
+    () => ({ entities: filtered, columns, selectedIdSet, onSelect, rowPatches }),
+    [filtered, columns, selectedIdSet, onSelect, rowPatches],
   );
   const selectedInFilter = useMemo(
     () => filtered.filter((entity) => selectedIdSet.has(entity.id)).length,
@@ -1054,7 +1066,77 @@ export const DatabaseWindow = () => {
     }
   }, [sortedKindList, search]);
 
-  const selectedEntity = selectedId ? (entityById.get(selectedId) ?? null) : null;
+  // A field save patches one row instead of replacing `entities`, which would
+  // rebuild the id map and re-filter, re-sort, and re-search the whole list
+  // (about 100 ms at 50k entities) on every save. Patches are folded into the
+  // list once, when the selection moves or editing ends.
+  const [rowPatches, setRowPatches] = useState<ReadonlyMap<string, EntitySummary>>(NO_ROW_PATCHES);
+  const rowPatchesRef = useRef(rowPatches);
+  rowPatchesRef.current = rowPatches;
+  useEffect(() => {
+    // A new or folded list already holds every patched row.
+    setRowPatches(NO_ROW_PATCHES);
+  }, [entities]);
+  const foldRowPatches = useCallback(() => {
+    const patches = rowPatchesRef.current;
+    if (patches.size === 0) return;
+    setEntities((previous) => previous.map((entity) => patches.get(entity.id) ?? entity));
+  }, []);
+
+  const selectedEntity = selectedId
+    ? (rowPatches.get(selectedId) ?? entityById.get(selectedId) ?? null)
+    : null;
+  const [editing, setEditing] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [editResetToken, setEditResetToken] = useState(0);
+  const undoRef = useRef<FieldUndo | null>(null);
+  const windowRef = useRef<HTMLDivElement>(null);
+
+  const refreshEntityRow = useCallback(
+    async (entityId: string) => {
+      if (!activeStore) return;
+      const raw = await activeStore.sqliteEntitySummary(entityId);
+      if (!raw) return;
+      const refreshed = entitySummaryFromSqlite(
+        raw as Parameters<typeof entitySummaryFromSqlite>[0],
+      );
+      const listed = rowPatchesRef.current.get(entityId) ?? entityById.get(entityId);
+      if (!listed) return;
+      setRowPatches((previous) =>
+        new Map(previous).set(entityId, {
+          ...refreshed,
+          projectKey: listed.projectKey,
+          centralKey: listed.centralKey,
+        }),
+      );
+    },
+    [activeStore, entityById],
+  );
+
+  const reportSaveStatus = useCallback(
+    (status: 'idle' | 'saving' | 'saved' | 'error', message?: string) => {
+      setSaveStatus(status);
+      setSaveMessage(message ?? null);
+    },
+    [],
+  );
+
+  const rememberUndo = useCallback((slot: FieldUndo) => {
+    undoRef.current = slot;
+  }, []);
+
+  useEffect(() => {
+    setSaveStatus('idle');
+    setSaveMessage(null);
+    // Undo belongs to the record it was saved on.
+    undoRef.current = null;
+    foldRowPatches();
+  }, [selectedEntity?.id, foldRowPatches]);
+
+  useEffect(() => {
+    if (!editing) foldRowPatches();
+  }, [editing, foldRowPatches]);
 
   // Stable while the selection is unchanged, so the memoized reading card does
   // not re-render on unrelated window updates (each search keystroke, for one).
@@ -1820,6 +1902,75 @@ export const DatabaseWindow = () => {
     selectionAnchorRef.current = null;
   }, []);
 
+  const moveSelection = useCallback(
+    (delta: number) => {
+      if (displayed.length === 0) return;
+      const index = selectedId ? displayed.findIndex((entity) => entity.id === selectedId) : -1;
+      const nextIndex = index < 0 ? (delta > 0 ? 0 : displayed.length - 1) : index + delta;
+      const next = displayed[nextIndex];
+      if (next) selectEntity(next.id);
+    },
+    [displayed, selectEntity, selectedId],
+  );
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (isImeKeyboardEvent(event)) return;
+      const modified = event.metaKey || event.ctrlKey;
+      if (!modified || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('[role="listbox"], [role="menu"]')) return;
+
+      if (key === 'e') {
+        if (mainPane !== 'detail' || !selectedEntity || !activeStore) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (target instanceof HTMLElement && windowRef.current?.contains(target)) target.blur();
+        setEditing((current) => !current);
+        return;
+      }
+
+      if (key === 'arrowup' || key === 'arrowdown') {
+        // In the notes, the search box, or any other text outside the form,
+        // Cmd/Ctrl+Up/Down keeps moving the caret to the start or end.
+        const editable =
+          target instanceof HTMLElement &&
+          (target.isContentEditable || target.matches('input, textarea, select'));
+        if (editable && !target.closest('[data-entity-field]')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (target instanceof HTMLElement && windowRef.current?.contains(target)) target.blur();
+        moveSelection(key === 'arrowdown' ? 1 : -1);
+        return;
+      }
+
+      if (key === 'z' && target?.closest('[data-entity-field]')) {
+        // A field with unsaved typing keeps its own undo.
+        if (target.closest('[data-dirty="true"]')) return;
+        const slot = undoRef.current;
+        if (!slot || slot.entityId !== selectedEntity?.id) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void (async () => {
+          setSaveStatus('saving');
+          setSaveMessage(null);
+          try {
+            undoRef.current = await applyFieldUndo(slot);
+            await refreshEntityRow(slot.entityId);
+            setEditResetToken((current) => current + 1);
+            setSaveStatus('saved');
+          } catch (error) {
+            setSaveStatus('error');
+            setSaveMessage(error instanceof Error ? error.message : String(error));
+          }
+        })();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [activeStore, mainPane, moveSelection, refreshEntityRow, selectedEntity]);
+
   useEffect(() => {
     if (currentFinding?.proposal.action === 'merge') {
       setMergeKeepId(currentFinding.proposal.keepId);
@@ -1960,6 +2111,7 @@ export const DatabaseWindow = () => {
 
   return (
     <Box
+      ref={windowRef}
       sx={{
         display: 'flex',
         flexDirection: 'column',
@@ -2098,6 +2250,7 @@ export const DatabaseWindow = () => {
         >
           <DatabaseEntityList
             entities={entities}
+            rowPatches={rowPatches}
             filtered={displayed}
             selectedIds={selectedIds}
             loading={listLoading}
@@ -2283,7 +2436,47 @@ export const DatabaseWindow = () => {
           )}
 
           {mainPane === 'detail' && selectedEntity && (
-            <EntityReadingCard entity={selectedEntity} onOpenMap={openSelectedOnMap} />
+            <>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={!activeStore}
+                  onClick={() => setEditing((current) => !current)}
+                >
+                  {editing
+                    ? t('LWC.desktop.database_window.done')
+                    : t('LWC.desktop.database_window.edit')}
+                </Button>
+                {saveStatus === 'saving' && (
+                  <Typography variant="caption" color="text.secondary">
+                    {t('LWC.desktop.database_window.saving')}
+                  </Typography>
+                )}
+                {saveStatus === 'saved' && (
+                  <Typography variant="caption" color="text.secondary">
+                    {t('LWC.desktop.database_window.saved')}
+                  </Typography>
+                )}
+                {saveStatus === 'error' && saveMessage && (
+                  <Typography variant="caption" color="error">
+                    {saveMessage}
+                  </Typography>
+                )}
+              </Stack>
+              {editing && activeStore ? (
+                <EntityEditCard
+                  entity={selectedEntity}
+                  resetToken={editResetToken}
+                  store={activeStore}
+                  onSaved={refreshEntityRow}
+                  onStatus={reportSaveStatus}
+                  onUndoable={rememberUndo}
+                />
+              ) : (
+                <EntityReadingCard entity={selectedEntity} onOpenMap={openSelectedOnMap} />
+              )}
+            </>
           )}
           {mainPane === 'detail' && !selectedEntity && (
             <Typography color="text.secondary">

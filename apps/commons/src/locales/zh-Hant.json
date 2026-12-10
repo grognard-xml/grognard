@@ -362,7 +362,14 @@
         "occurrences": "出處",
         "occurrences_searching": "正在搜尋專案…（{{done}}/{{total}}）",
         "occurrences_empty": "此專案中沒有標註的段落。",
-        "occurrences_needs_project": "請先開啟專案，才能列出標註的段落。"
+        "occurrences_needs_project": "請先開啟專案，才能列出標註的段落。",
+        "edit": "編輯",
+        "done": "完成",
+        "saving": "正在儲存…",
+        "saved": "已儲存",
+        "invalid_year": "請以數字輸入年份，例如 276 或 前221。",
+        "translation_needs_language": "請先選擇此譯名的語言。",
+        "save_failed": "無法儲存：{{error}}"
       },
       "correction": {
         "title": "校訂",
@@ -926,6 +933,9 @@
           "precision_d_ca": "d. ca.",
           "precision_active_to": "to",
           "precision_active_to_ca": "to ca.",
+          "precision_not_before": "不早於",
+          "precision_not_after": "不晚於",
+          "precision_work_ca": "約",
           "date_lifespan_warning": "This lifespan exceeds 150 years.",
           "accept_data": "接受此日期",
           "nationality": "國籍",

@@ -321,6 +321,8 @@ import {
   removeEntitySqliteAssertion,
   removeEntitySqliteName,
   renameEntitySqlitePrimaryName,
+  renameEntitySqliteNameByText,
+  removeEntitySqliteTypedName,
   searchEntitySqlite,
   setEntitySqliteRomanizedName,
   autoCleanEntitySqliteNames,
@@ -2521,6 +2523,28 @@ const registerIpcHandlers = () => {
       await assertRendererReadPath(request.databasePath);
       await assertRendererWritePath(request.databasePath);
       return renameEntitySqlitePrimaryName(request);
+    },
+  );
+  ipcMain.handle(
+    'entitySqlite:renameNameByText',
+    async (
+      _event,
+      request: import('./entityDbSqlite/readService').EntitySqliteRenameNameByTextRequest,
+    ) => {
+      await assertRendererReadPath(request.databasePath);
+      await assertRendererWritePath(request.databasePath);
+      return renameEntitySqliteNameByText(request);
+    },
+  );
+  ipcMain.handle(
+    'entitySqlite:removeTypedName',
+    async (
+      _event,
+      request: import('./entityDbSqlite/readService').EntitySqliteRemoveTypedNameRequest,
+    ) => {
+      await assertRendererReadPath(request.databasePath);
+      await assertRendererWritePath(request.databasePath);
+      return removeEntitySqliteTypedName(request);
     },
   );
   ipcMain.handle(

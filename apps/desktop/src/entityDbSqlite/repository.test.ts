@@ -2278,4 +2278,95 @@ describe('Phase 5: persisted place clusters (admin level, source-entry dates, st
 
     await repository.close();
   });
+
+  it('renames a courtesy name in place and keeps its origin', async () => {
+    const repository = await EntitySqliteRepository.open();
+    await repository.createPopulatedEntity({
+      id: 'person-courtesy',
+      kind: 'person',
+      names: [{ text: '郭璞', isPrimary: true }],
+    });
+    await repository.addName({
+      entityId: 'person-courtesy',
+      text: '景純',
+      nameType: 'courtesy',
+      origin: 'authority',
+      source: 'cbdb',
+    });
+
+    expect(await repository.renameNameByText('person-courtesy', '景純', '景纯', 'courtesy')).toBe(
+      true,
+    );
+
+    const names = await repository.listNames('person-courtesy');
+    const courtesy = names.find((name) => name.nameType === 'courtesy');
+    expect(courtesy?.text).toBe('景纯');
+    expect(courtesy?.origin).toBe('authority');
+    expect(courtesy?.source).toBe('cbdb');
+    expect(names.find((name) => name.isPrimary)?.text).toBe('郭璞');
+    await repository.close();
+  });
+
+  it('removes a typed name without touching the primary name of the same text', async () => {
+    const repository = await EntitySqliteRepository.open();
+    await repository.createPopulatedEntity({
+      id: 'person-dharma',
+      kind: 'person',
+      names: [{ text: '玄奘', isPrimary: true }],
+    });
+    await repository.addName({
+      entityId: 'person-dharma',
+      text: '玄奘',
+      nameType: 'dharma',
+      origin: 'user',
+    });
+    await repository.addName({
+      entityId: 'person-dharma',
+      text: '陳禕',
+      nameType: 'variant',
+      origin: 'user',
+    });
+
+    expect(await repository.removeTypedName('person-dharma', '玄奘', 'dharma')).toBe(true);
+
+    const names = await repository.listNames('person-dharma');
+    expect(names.find((name) => name.isPrimary)?.text).toBe('玄奘');
+    expect(names.some((name) => name.nameType === 'dharma')).toBe(false);
+    expect(names.some((name) => name.text === '陳禕')).toBe(true);
+    await repository.close();
+  });
+
+  it('keeps the authority row when a rename lands on the same courtesy name', async () => {
+    const repository = await EntitySqliteRepository.open();
+    await repository.createPopulatedEntity({
+      id: 'person-clash',
+      kind: 'person',
+      names: [{ text: '郭璞', isPrimary: true }],
+    });
+    await repository.addName({
+      entityId: 'person-clash',
+      text: '景純',
+      nameType: 'courtesy',
+      origin: 'authority',
+      source: 'cbdb',
+    });
+    await repository.addName({
+      entityId: 'person-clash',
+      text: '景纯',
+      nameType: 'courtesy',
+      origin: 'user',
+    });
+
+    expect(await repository.renameNameByText('person-clash', '景纯', '景純', 'courtesy')).toBe(
+      true,
+    );
+
+    const courtesy = (await repository.listNames('person-clash')).filter(
+      (name) => name.nameType === 'courtesy',
+    );
+    expect(courtesy).toHaveLength(1);
+    expect(courtesy[0]?.text).toBe('景純');
+    expect(courtesy[0]?.origin).toBe('authority');
+    await repository.close();
+  });
 });
