@@ -357,7 +357,11 @@
         "left_review_discarded_one": "Left review — discarded {{count}} unsaved accept",
         "left_review_discarded_other": "Left review — discarded {{count}} unsaved accepts",
         "unnamed": "（名称なし）",
-        "select_entity": "項目を選択してください"
+        "select_entity": "項目を選択してください",
+        "occurrences": "出現箇所",
+        "occurrences_searching": "プロジェクトを検索しています…（{{done}}/{{total}}）",
+        "occurrences_empty": "このプロジェクトにタグ付きの箇所はありません。",
+        "occurrences_needs_project": "タグ付きの箇所を表示するにはプロジェクトを開いてください。"
       },
       "correction": {
         "title": "訂正",
@@ -893,7 +897,7 @@
           "project_key": "プロジェクト",
           "central_key": "中央",
           "no_key": "（なし）",
-          "no_project_key": "This entity is central-only — it has no project key in the corpus.",
+          "no_project_key": "この項目は中央データベースにのみあり、コーパス内のプロジェクトキーがありません。",
           "edit_dates": "日付を編集",
           "edit_values": "Edit nationality and place of origin",
           "birth": "出生",

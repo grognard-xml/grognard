@@ -12,6 +12,7 @@ import {
   registerApplicationSettingsBootstrap,
 } from '@src/desktop';
 import { DatabaseWindow } from '@src/desktop/databaseWindow';
+import { EntityOccurrenceJumpHost } from '@src/desktop/databaseWindow/EntityOccurrenceJumpHost';
 import {
   LEFT_PANEL_COLLAPSED_WIDTH,
   SIDEBAR_TAB_BUTTON_SIZE,
@@ -375,6 +376,7 @@ export const ProjectEditor = () => {
       <TimeMachineDialog onClose={() => setTimeMachineOpen(false)} open={timeMachineOpen} />
       <TagCommandProvider />
       <CorrectionProvider />
+      <EntityOccurrenceJumpHost />
       {desktopWindowMode === 'database' && (
         <Box
           sx={{

@@ -357,7 +357,11 @@
         "left_review_discarded_one": "Left review — discarded {{count}} unsaved accept",
         "left_review_discarded_other": "Left review — discarded {{count}} unsaved accepts",
         "unnamed": "（無名稱）",
-        "select_entity": "請選擇條目"
+        "select_entity": "請選擇條目",
+        "occurrences": "出處",
+        "occurrences_searching": "正在搜尋專案…（{{done}}/{{total}}）",
+        "occurrences_empty": "此專案中沒有標註的段落。",
+        "occurrences_needs_project": "請先開啟專案，才能列出標註的段落。"
       },
       "correction": {
         "title": "校訂",
@@ -901,7 +905,7 @@
           "project_key": "專案",
           "central_key": "中央",
           "no_key": "（無）",
-          "no_project_key": "This entity is central-only — it has no project key in the corpus.",
+          "no_project_key": "此條目僅存在於中央資料庫，在語料中沒有專案鍵。",
           "edit_dates": "編輯日期",
           "edit_values": "Edit nationality and place of origin",
           "birth": "出生",

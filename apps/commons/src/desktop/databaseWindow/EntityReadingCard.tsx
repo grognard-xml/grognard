@@ -5,6 +5,8 @@ import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import type { Theme } from '@mui/material/styles';
+import type { SystemStyleObject } from '@mui/system';
 import { Fragment, memo, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SourceBadges } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/SourceBadges';
@@ -43,9 +45,7 @@ const JAPANESE_FONT_FAMILY =
  * `bo-Latn`) keep the normal stack. Tibetan stacks need a taller line.
  * Untagged Tibetan still renders: the Tibetan stack is the root's fallback.
  */
-const CARD_SX = {
-  width: '100%',
-  maxWidth: 720,
+export const SCRIPT_FONT_SX: SystemStyleObject<Theme> = {
   fontFamily: (theme: { typography: { fontFamily?: string } }) =>
     `${theme.typography.fontFamily ?? 'sans-serif'}, ${TIBETAN_EDITOR_FONT_FAMILY}`,
   '& :lang(bo):not(:lang(bo-Latn))': {
@@ -53,7 +53,7 @@ const CARD_SX = {
     lineHeight: 1.7,
   },
   '& :lang(ja):not(:lang(ja-Latn))': { fontFamily: JAPANESE_FONT_FAMILY },
-} as const;
+};
 
 const DATE_FORMAT_EVENT = 'desktop:translation-policy-changed';
 const DATE_FORMAT_STORAGE_PREFIX = 'grognard.translationPolicy.dateFormat';
@@ -152,7 +152,7 @@ export const EntityReadingCard = memo(function EntityReadingCard({
   const romanized = readingRomanizedName(entity);
 
   return (
-    <Box sx={CARD_SX}>
+    <Box sx={[{ width: '100%', maxWidth: 720 }, SCRIPT_FONT_SX]}>
       <Stack direction="row" spacing={1.5} alignItems="baseline" flexWrap="wrap" useFlexGap>
         <Typography
           variant="h4"

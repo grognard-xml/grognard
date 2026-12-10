@@ -95,6 +95,7 @@ import {
 import { useActions, useAppState } from '@src/overmind';
 import { BackgroundJobBanner, useBackgroundJob, yieldToUi } from './BackgroundJobBanner';
 import { EntityCompareCard } from './EntityCompareCard';
+import { EntityOccurrencePanel } from './EntityOccurrencePanel';
 import { EntityReadingCard } from './EntityReadingCard';
 import { EntityNoteEditor } from './EntityNoteEditor';
 import { loadDatabaseWindowEntities } from './loadEntities';
@@ -2166,6 +2167,12 @@ export const DatabaseWindow = () => {
             </Tooltip>
           ) : (
             <>
+              {selectedEntity && mainPane === 'detail' && (
+                <EntityOccurrencePanel
+                  rootPath={rootPath}
+                  projectKey={selectedEntity.projectKey ?? null}
+                />
+              )}
               <Stack
                 direction="row"
                 alignItems="center"

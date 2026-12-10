@@ -610,7 +610,11 @@
         "left_review_discarded_one": "Review verlassen — {{count}} nicht gespeicherte Annahme verworfen",
         "left_review_discarded_other": "Review verlassen — {{count}} nicht gespeicherte Annahmen verworfen",
         "unnamed": "(ohne Namen)",
-        "select_entity": "Eintrag auswählen"
+        "select_entity": "Eintrag auswählen",
+        "occurrences": "Belege",
+        "occurrences_searching": "Projekt wird durchsucht… ({{done}}/{{total}})",
+        "occurrences_empty": "Keine ausgezeichneten Stellen in diesem Projekt.",
+        "occurrences_needs_project": "Öffnen Sie ein Projekt, um ausgezeichnete Stellen aufzulisten."
       },
       "correction": {
         "title": "Korrektur",

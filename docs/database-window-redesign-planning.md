@@ -1,10 +1,10 @@
 # Database window: read, edit, curate
 
-**Status (2026-12-10):** Draft. **Phases 1 (browse chrome) and 2 (reading card) are done.** Active redesign of the shipped Database window. The window already lists, searches, and displays entities (V0–V4 in [entity-database-viewer-planning.md](entity-database-viewer-planning.md)). This doc is about how that window should feel in daily scholarly use. Companion to [entity-fast-entry-planning.md](entity-fast-entry-planning.md) (spreadsheet-style bulk edit; deferred to phase 7 here).
+**Status (2026-12-10):** Draft. **Phases 1 (browse chrome), 2 (reading card), and 3 (corpus occurrences) are done.** Active redesign of the shipped Database window. The window already lists, searches, and displays entities (V0–V4 in [entity-database-viewer-planning.md](entity-database-viewer-planning.md)). This doc is about how that window should feel in daily scholarly use. Companion to [entity-fast-entry-planning.md](entity-fast-entry-planning.md) (spreadsheet-style bulk edit; deferred to phase 7 here).
 
 ## 1. Why this doc exists
 
-The Database window is the place to consult a person, place, text, or other entity outside the XML editor. Phase 1 moved maintenance into the Issues review and turned the entity list into a compact table. Phase 2 replaces the open record with a reading card: empty sections are hidden, date qualifiers are kept, and authority ids that have a public page open outward. The merge queue still uses the comparison card.
+The Database window is the place to consult a person, place, text, or other entity outside the XML editor. Phase 1 moved maintenance into the Issues review and turned the entity list into a compact table. Phase 2 replaces the open record with a reading card: empty sections are hidden, date qualifiers are kept, and authority ids that have a public page open outward. The merge queue still uses the comparison card. Phase 3 lists every tagged passage of the selected entity in the right column and opens the editor on the one you choose.
 
 Two activities are different, and they need different presentations of the same record:
 
@@ -40,8 +40,8 @@ Three columns in `DatabaseWindow.tsx`. The left and right panes are resizable, a
 | Column | Default                                | Contents                                                       |
 | ------ | -------------------------------------- | -------------------------------------------------------------- |
 | Left   | 440px, minimum 220                     | Virtualized entity table (`react-window`)                      |
-| Centre | Flexible, at least ~280 while dragging | `EntityCompareCard` in detail mode, or the issues review queue |
-| Right  | 300px, minimum 200, or a 28px rail     | Notes only (`EntityNoteEditor`, which autosaves)               |
+| Centre | Flexible, at least ~280 while dragging | `EntityReadingCard` in detail mode, or the issues review queue |
+| Right  | 300px, minimum 200, or a 28px rail     | Occurrences, then notes (`EntityNoteEditor`, which autosaves)  |
 
 Backfill, Auto-clean, Run scans, and Harvest sit at the top of the Issues pane, including when the queue is empty. Opening a record returns the centre to the card.
 
@@ -57,7 +57,7 @@ The open record is `EntityReadingCard`. It is a separate presentation from `Enti
 
 The reading card shows a large primary name, romanization, and one subtitle: the date line, then the first nationality for a person. Empty sections are absent. Every other name is a labelled line (`name_types` strings such as “Courtesy name (字)”): family and given names, romanizations after the first, and untyped names under “unclassified”. Each name keeps its `lang`, so Japanese names get Japanese glyph shapes and Tibetan names a Tibetan font and a taller line. Lists use 、 when every value is Chinese or Japanese, the shad when every value is Tibetan (provisional, pending review by a reader of Tibetan), and a comma otherwise.
 
-Birth, death, and floruit qualifiers come from the same active assertions the sidebar edits. Dates follow the project's date-format settings for the interface language (`dateFormatSettings`), so Chinese and Japanese read 前551～前479年 and 生於約276年. Tibetan has no date-format bucket yet and uses the English one. Authority chips call `authorityLookupUrl` and `openExternalUrl`; an id with no public page stays plain text. Project and central keys are captions. The card does not list corpus passages.
+Birth, death, and floruit qualifiers come from the same active assertions the sidebar edits. Dates follow the project's date-format settings for the interface language (`dateFormatSettings`), so Chinese and Japanese read 前551～前479年 and 生於約276年. Tibetan has no date-format bucket yet and uses the English one. Authority chips call `authorityLookupUrl` and `openExternalUrl`; an id with no public page stays plain text. Project and central keys are captions. Corpus passages are listed in the right column, above notes.
 
 ### 3.4 Search
 
@@ -70,7 +70,7 @@ The window already searches as plain text first. The query is folded (so romaniz
 | Run scans, Harvest   | Build a review queue and switch the centre pane to Issues: Prev/Next, Accept, Skip, Mark intentional, and a side-by-side merge with a choice of which record to keep. Accepted fixes stay local until Save & exit. |
 | Backfill, Auto-clean | Write to the database immediately, then reload. The only report is a snackbar count. There is no preview of fields to be added or of before-and-after values.                                                      |
 
-Harvest already lists project XML files and reads them. A passage list for one entity is the same walk, looking for that entity's project key.
+Harvest already lists project XML files and reads them. The occurrence list uses that same walk, looking for the selected entity's project key.
 
 ### 3.6 What the record already holds
 
@@ -130,7 +130,9 @@ Do 1–3 before adding fields or a new curation workspace. Phase 3 is ahead of t
 
 ### Phase 3 — Occurrences
 
-**Change.** On the right, for the selected entity: authority links, a notes pane (the current editor), and a list of corpus passages whose `@key` is this entity's project key. Each row names the file and a short snippet. Choosing one opens the XML editor at that passage. Harvest's project-file walk is the model; this scan looks up one key instead of proposing new entities. The sidebar's existing jump (`TEI//persName[@key="…"]` and the same for other kinds) is the editor-side action to reuse.
+**Status: Done (2026-12-10).**
+
+**Change.** Above notes, list every passage in the open project whose `@key` equals the selected entity's project key. Each row names the file, the element, and a short snippet. Choosing one leaves the Database window and opens the editor on that passage. The window unmounts when you leave it, so a host in the project editor performs the jump. A central-only record explains that it has no project key. Authority chips stay on the reading card. Only the open project's files are scanned. The first lookup in a session reads every project file once and records which `key` values each holds; later lookups re-read only files whose modification time or size changed, plus the files that hold the key. The list is virtualized and scans only while it is visible. Snippets keep the passage's `xml:lang`, add no spaces to Chinese, Japanese, or Tibetan, and are cut between whole characters.
 
 **Impact.** High. This is the hypertext step.
 

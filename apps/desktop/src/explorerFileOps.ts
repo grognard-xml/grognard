@@ -41,6 +41,33 @@ export const listProjectXmlFiles = async (rootPath: string): Promise<NamedPath[]
   return results.sort((a, b) => a.path.localeCompare(b.path));
 };
 
+export interface NamedPathWithStat extends NamedPath {
+  mtimeMs: number;
+  size: number;
+}
+
+/**
+ * Project XML files with their modification time and size, in one call, so the
+ * renderer can tell which files changed since it last read them without one
+ * `statFile` round trip per file. A file that cannot be stat'ed is left out.
+ */
+export const listProjectXmlFilesWithStats = async (
+  rootPath: string,
+): Promise<NamedPathWithStat[]> => {
+  const files = await listProjectXmlFiles(rootPath);
+  const stats = await Promise.all(
+    files.map(async (file) => {
+      try {
+        const stat = await fs.stat(file.path);
+        return { ...file, mtimeMs: stat.mtimeMs, size: stat.size };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return stats.filter((file): file is NamedPathWithStat => file !== null);
+};
+
 export const findXmlFilesByName = async (rootPath: string, query: string): Promise<NamedPath[]> => {
   const normalizedQuery = query.trim().toLowerCase();
   if (!normalizedQuery) return [];

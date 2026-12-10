@@ -210,6 +210,7 @@ import {
   deletePath,
   findXmlFilesByName,
   listProjectXmlFiles,
+  listProjectXmlFilesWithStats,
   movePath,
   renamePath,
 } from './explorerFileOps';
@@ -2873,6 +2874,10 @@ const registerIpcHandlers = () => {
 
   ipcMain.handle('listProjectXmlFiles', async (_event, rootPath: string) => {
     return listProjectXmlFiles(rootPath);
+  });
+
+  ipcMain.handle('listProjectXmlFilesWithStats', async (_event, rootPath: string) => {
+    return listProjectXmlFilesWithStats(rootPath);
   });
 
   ipcMain.handle('reloadProjectBundle', async (_event, projectFilePath: string) => {

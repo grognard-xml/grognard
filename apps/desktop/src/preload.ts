@@ -319,6 +319,7 @@ export interface ElectronAPI {
   armFileWrite: (filePath: string) => Promise<void>;
   findXmlFilesByName: (rootPath: string, query: string) => Promise<NamedPath[]>;
   listProjectXmlFiles: (rootPath: string) => Promise<NamedPath[]>;
+  listProjectXmlFilesWithStats: (rootPath: string) => Promise<(NamedPath & FileStat)[]>;
   reloadProjectBundle: (projectFilePath: string) => Promise<ProjectBundle | null>;
   clearActiveProject?: () => Promise<boolean>;
   installCatalogSchema: (projectFilePath: string, catalogId: string) => Promise<ProjectBundle>;
@@ -1115,6 +1116,8 @@ const electronAPI: ElectronAPI = {
   findXmlFilesByName: (rootPath: string, query: string) =>
     ipcRenderer.invoke('findXmlFilesByName', rootPath, query),
   listProjectXmlFiles: (rootPath: string) => ipcRenderer.invoke('listProjectXmlFiles', rootPath),
+  listProjectXmlFilesWithStats: (rootPath: string) =>
+    ipcRenderer.invoke('listProjectXmlFilesWithStats', rootPath),
   reloadProjectBundle: (projectFilePath: string) =>
     ipcRenderer.invoke('reloadProjectBundle', projectFilePath),
   clearActiveProject: () => ipcRenderer.invoke('clearActiveProject'),

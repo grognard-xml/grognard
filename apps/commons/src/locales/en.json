@@ -357,7 +357,11 @@
         "left_review_discarded_one": "Left review — discarded {{count}} unsaved accept",
         "left_review_discarded_other": "Left review — discarded {{count}} unsaved accepts",
         "unnamed": "(unnamed)",
-        "select_entity": "Select an entity"
+        "select_entity": "Select an entity",
+        "occurrences": "Occurrences",
+        "occurrences_searching": "Searching the project… ({{done}}/{{total}})",
+        "occurrences_empty": "No tagged passages in this project.",
+        "occurrences_needs_project": "Open a project to list tagged passages."
       },
       "correction": {
         "title": "Correction",

@@ -1097,7 +1097,11 @@
         "left_review_discarded_one": "Révision quittée — {{count}} acceptation non enregistrée abandonnée",
         "left_review_discarded_other": "Révision quittée — {{count}} acceptations non enregistrées abandonnées",
         "unnamed": "(sans nom)",
-        "select_entity": "Sélectionnez une entité"
+        "select_entity": "Sélectionnez une entité",
+        "occurrences": "Occurrences",
+        "occurrences_searching": "Recherche dans le projet… ({{done}}/{{total}})",
+        "occurrences_empty": "Aucun passage balisé dans ce projet.",
+        "occurrences_needs_project": "Ouvrez un projet pour lister les passages balisés."
       },
       "orphan_keys": {
         "title": "Clés d'entités non résolues trouvées",

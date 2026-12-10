@@ -486,6 +486,8 @@ export interface ElectronAPI {
   armFileWrite: (filePath: string) => Promise<void>;
   findXmlFilesByName: (rootPath: string, query: string) => Promise<NamedPath[]>;
   listProjectXmlFiles: (rootPath: string) => Promise<NamedPath[]>;
+  /** Same files with modification time and size. Optional: older desktop builds lack it. */
+  listProjectXmlFilesWithStats?: (rootPath: string) => Promise<(NamedPath & FileStat)[]>;
   reloadProjectBundle: (projectFilePath: string) => Promise<ProjectBundle | null>;
   /** Undo main-process project activation when renderer onboarding is cancelled. */
   clearActiveProject?: () => Promise<boolean>;
