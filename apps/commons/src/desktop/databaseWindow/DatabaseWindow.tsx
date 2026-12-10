@@ -39,17 +39,21 @@ import {
   MIN_LEFT_PANE_WIDTH,
   MIN_RIGHT_PANE_WIDTH,
   PANE_DIVIDER_WIDTH,
+  clampListColumnWidth,
   fitPaneLayout,
   pickDefaultEntityId,
   readStoredKindFilter,
   readStoredListColumns,
+  readStoredListColumnWidths,
   readStoredPaneLayout,
   toggleListColumn,
   writeLastEntityId,
   writeStoredKindFilter,
   writeStoredListColumns,
+  writeStoredListColumnWidths,
   writeStoredPaneLayout,
   type DatabaseListColumnId,
+  type DatabaseListColumnWidths,
   type DatabasePaneLayout,
   type FittedPaneWidths,
 } from '../databaseViewPrefs';
@@ -128,7 +132,6 @@ const COLUMN_LABEL_KEY: Record<DatabaseListColumnId, string> = {
 interface DatabaseEntityRowData {
   entities: EntitySummary[];
   columns: DatabaseListColumnId[];
-  gridTemplate: string;
   selectedIdSet: Set<string>;
   onSelect: (id: string, event: React.MouseEvent) => void;
 }
@@ -136,7 +139,8 @@ interface DatabaseEntityRowData {
 /**
  * Shared by every row: one constant object, so the styles are worked out once.
  * Cells are plain spans styled from here instead of one MUI Typography each.
- * The per-list grid template goes through `style`, not here.
+ * The column template is the list's `--db-list-grid` variable, so a column
+ * drag rewrites one property instead of re-rendering every row.
  */
 const DATABASE_ENTITY_ROW_SX = {
   display: 'grid',
@@ -154,13 +158,90 @@ const DATABASE_ENTITY_ROW_SX = {
   },
 } as const;
 
+/** Arrow keys move a divider or column edge by this many px; with Shift, by the larger step. */
+const PANE_KEY_STEP = 16;
+const PANE_KEY_STEP_LARGE = 64;
+
+/** CSS variable holding the table's column template, shared by header and rows. */
+const LIST_GRID_VAR = '--db-list-grid';
+
+/** Sits in the gap after a header cell; a 1px line shows on hover and focus. */
+const COLUMN_RESIZE_HANDLE_SX = {
+  position: 'absolute',
+  top: 0,
+  bottom: 0,
+  right: -8,
+  width: 8,
+  zIndex: 1,
+  cursor: 'col-resize',
+  touchAction: 'none',
+  outline: 'none',
+  '&::after': {
+    content: '""',
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    left: 3,
+    width: 2,
+    borderRadius: 1,
+    bgcolor: 'transparent',
+  },
+  '&:hover::after': { bgcolor: 'divider' },
+  '&:focus-visible::after': { bgcolor: 'primary.main' },
+} as const;
+
+/**
+ * Drag to resize a column, arrow keys to nudge it (Shift for larger steps),
+ * double-click or Delete to give it back its share of the free space.
+ */
+const ColumnResizeHandle = memo(function ColumnResizeHandle({
+  column,
+  label,
+  width,
+  onPointerDown,
+  onSetWidth,
+}: {
+  column: DatabaseListColumnId;
+  label: string;
+  width: number | null;
+  onPointerDown: (column: DatabaseListColumnId, event: React.PointerEvent<HTMLDivElement>) => void;
+  onSetWidth: (column: DatabaseListColumnId, width: number | null) => void;
+}) {
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? PANE_KEY_STEP_LARGE : PANE_KEY_STEP;
+    const current = width ?? event.currentTarget.parentElement?.getBoundingClientRect().width;
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      onSetWidth(column, null);
+      return;
+    }
+    if (current === undefined) return;
+    if (event.key === 'ArrowRight') onSetWidth(column, current + step);
+    else if (event.key === 'ArrowLeft') onSetWidth(column, current - step);
+    else return;
+    event.preventDefault();
+  };
+  return (
+    <Box
+      role="separator"
+      tabIndex={0}
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuenow={width ?? undefined}
+      onPointerDown={(event) => onPointerDown(column, event)}
+      onDoubleClick={() => onSetWidth(column, null)}
+      onKeyDown={onKeyDown}
+      sx={COLUMN_RESIZE_HANDLE_SX}
+    />
+  );
+});
+
 /** Stable row component for react-window (must not be recreated each render). */
 function DatabaseEntityRow({
   index,
   style,
   entities,
   columns,
-  gridTemplate,
   selectedIdSet,
   onSelect,
 }: RowComponentProps<DatabaseEntityRowData>) {
@@ -168,7 +249,7 @@ function DatabaseEntityRow({
   if (!entity) return null;
   return (
     <ListItemButton
-      style={{ ...style, gridTemplateColumns: gridTemplate }}
+      style={{ ...style, gridTemplateColumns: `var(${LIST_GRID_VAR})` }}
       dense
       disableRipple
       selected={selectedIdSet.has(entity.id)}
@@ -215,10 +296,70 @@ const DatabaseEntityList = memo(function DatabaseEntityList({
   const { t } = useTranslation();
   const [columnMenuAnchor, setColumnMenuAnchor] = useState<HTMLElement | null>(null);
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const gridTemplate = useMemo(() => listGridTemplate(columns), [columns]);
+  const [columnWidths, setColumnWidths] = useState(readStoredListColumnWidths);
+  const columnWidthsRef = useRef(columnWidths);
+  columnWidthsRef.current = columnWidths;
+  const listRef = useRef<HTMLDivElement>(null);
+  const gridTemplate = useMemo(
+    () => listGridTemplate(columns, columnWidths),
+    [columns, columnWidths],
+  );
+  const commitColumnWidths = useCallback((next: DatabaseListColumnWidths) => {
+    columnWidthsRef.current = next;
+    setColumnWidths(next);
+    writeStoredListColumnWidths(next);
+  }, []);
+  const setColumnWidth = useCallback(
+    (column: DatabaseListColumnId, width: number | null) => {
+      const next = { ...columnWidthsRef.current };
+      if (width === null) delete next[column];
+      else next[column] = clampListColumnWidth(width);
+      commitColumnWidths(next);
+    },
+    [commitColumnWidths],
+  );
+  // Dragging writes the template straight to the list's CSS variable once per
+  // frame; React state (and storage) is updated once, on release.
+  const startColumnResize = useCallback(
+    (column: DatabaseListColumnId, event: React.PointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const handle = event.currentTarget;
+      const cell = handle.parentElement;
+      if (!cell) return;
+      const startX = event.clientX;
+      const startWidth = cell.getBoundingClientRect().width;
+      let width = clampListColumnWidth(startWidth);
+      let frame = 0;
+      const apply = () => {
+        frame = 0;
+        listRef.current?.style.setProperty(
+          LIST_GRID_VAR,
+          listGridTemplate(columns, { ...columnWidthsRef.current, [column]: width }),
+        );
+      };
+      const onMove = (moveEvent: PointerEvent) => {
+        width = clampListColumnWidth(startWidth + moveEvent.clientX - startX);
+        if (!frame) frame = requestAnimationFrame(apply);
+      };
+      const onEnd = () => {
+        handle.removeEventListener('pointermove', onMove);
+        handle.removeEventListener('pointerup', onEnd);
+        handle.removeEventListener('pointercancel', onEnd);
+        if (frame) cancelAnimationFrame(frame);
+        setColumnWidth(column, width);
+      };
+      handle.setPointerCapture(event.pointerId);
+      handle.addEventListener('pointermove', onMove);
+      handle.addEventListener('pointerup', onEnd);
+      handle.addEventListener('pointercancel', onEnd);
+    },
+    [columns, setColumnWidth],
+  );
   const rowProps = useMemo(
-    () => ({ entities: filtered, columns, gridTemplate, selectedIdSet, onSelect }),
-    [filtered, columns, gridTemplate, selectedIdSet, onSelect],
+    () => ({ entities: filtered, columns, selectedIdSet, onSelect }),
+    [filtered, columns, selectedIdSet, onSelect],
   );
   const selectedInFilter = useMemo(
     () => filtered.filter((entity) => selectedIdSet.has(entity.id)).length,
@@ -240,7 +381,11 @@ const DatabaseEntityList = memo(function DatabaseEntityList({
     );
   }
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+    <Box
+      ref={listRef}
+      style={{ [LIST_GRID_VAR]: gridTemplate } as React.CSSProperties}
+      sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}
+    >
       <Stack
         direction="row"
         spacing={0.5}
@@ -294,7 +439,7 @@ const DatabaseEntityList = memo(function DatabaseEntityList({
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: gridTemplate,
+          gridTemplateColumns: `var(${LIST_GRID_VAR})`,
           columnGap: 1,
           px: 2,
           py: 0.25,
@@ -306,23 +451,33 @@ const DatabaseEntityList = memo(function DatabaseEntityList({
         {columns.map((column) => {
           const active = sort?.column === column;
           const mark = !active ? '' : sort.direction === 'asc' ? ' ↑' : ' ↓';
+          const label = t(`LWC.desktop.database_window.${COLUMN_LABEL_KEY[column]}`);
           return (
-            <Button
-              key={column}
-              size="small"
-              onClick={() => onSort(column)}
-              sx={{
-                minWidth: 0,
-                px: 0,
-                justifyContent: 'flex-start',
-                color: 'text.secondary',
-                fontWeight: 600,
-              }}
-            >
-              <Typography variant="caption" noWrap component="span" sx={{ fontWeight: 600 }}>
-                {`${t(`LWC.desktop.database_window.${COLUMN_LABEL_KEY[column]}`)}${mark}`}
-              </Typography>
-            </Button>
+            <Box key={column} sx={{ position: 'relative', minWidth: 0, display: 'flex' }}>
+              <Button
+                size="small"
+                onClick={() => onSort(column)}
+                sx={{
+                  minWidth: 0,
+                  flex: 1,
+                  px: 0,
+                  justifyContent: 'flex-start',
+                  color: 'text.secondary',
+                  fontWeight: 600,
+                }}
+              >
+                <Typography variant="caption" noWrap component="span" sx={{ fontWeight: 600 }}>
+                  {`${label}${mark}`}
+                </Typography>
+              </Button>
+              <ColumnResizeHandle
+                column={column}
+                label={t('LWC.desktop.database_window.resize_column', { column: label })}
+                width={columnWidths[column] ?? null}
+                onPointerDown={startColumnResize}
+                onSetWidth={setColumnWidth}
+              />
+            </Box>
           );
         })}
       </Box>
@@ -496,6 +651,17 @@ const MemoEntityNoteEditor = memo(EntityNoteEditor);
 const PANE_DIVIDER_SX = {
   width: PANE_DIVIDER_WIDTH,
   flexShrink: 0,
+  position: 'relative',
+  // The rule between panes; the divider stays wide enough to grab.
+  '&::before': {
+    content: '""',
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: '50%',
+    width: '1px',
+    bgcolor: 'divider',
+  },
   cursor: 'col-resize',
   touchAction: 'none',
   userSelect: 'none',
@@ -504,10 +670,6 @@ const PANE_DIVIDER_SX = {
   '&:hover': { bgcolor: 'action.hover' },
   '&:focus-visible': { bgcolor: 'primary.main' },
 } as const;
-
-/** Arrow keys move a divider by this many px; with Shift, by the larger step. */
-const PANE_KEY_STEP = 16;
-const PANE_KEY_STEP_LARGE = 64;
 
 /**
  * Draggable, keyboard-operable divider (WAI-ARIA focusable separator).

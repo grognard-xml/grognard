@@ -143,6 +143,49 @@ export const toggleListColumn = (
   return normalizeListColumns(kind, ['name', ...next]);
 };
 
+/** Widths in px the user dragged columns to. A column without one shares the free space. */
+export type DatabaseListColumnWidths = Partial<Record<DatabaseListColumnId, number>>;
+
+export const MIN_LIST_COLUMN_WIDTH = 48;
+export const MAX_LIST_COLUMN_WIDTH = 1200;
+export const LIST_COLUMN_WIDTHS_STORAGE_KEY = 'grognard:databaseListColumnWidths';
+
+export const clampListColumnWidth = (width: number): number =>
+  Math.round(Math.min(MAX_LIST_COLUMN_WIDTH, Math.max(MIN_LIST_COLUMN_WIDTH, width)));
+
+/** Keep known columns with a finite width, clamped. Anything else is dropped. */
+export const normalizeListColumnWidths = (stored: unknown): DatabaseListColumnWidths => {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+  const widths: DatabaseListColumnWidths = {};
+  for (const [column, width] of Object.entries(stored as Record<string, unknown>)) {
+    if (!LIST_COLUMN_IDS.has(column) || typeof width !== 'number' || !Number.isFinite(width)) {
+      continue;
+    }
+    widths[column as DatabaseListColumnId] = clampListColumnWidth(width);
+  }
+  return widths;
+};
+
+export const readStoredListColumnWidths = (): DatabaseListColumnWidths => {
+  try {
+    const raw = localStorage.getItem(LIST_COLUMN_WIDTHS_STORAGE_KEY);
+    return raw ? normalizeListColumnWidths(JSON.parse(raw) as unknown) : {};
+  } catch {
+    return {};
+  }
+};
+
+export const writeStoredListColumnWidths = (widths: DatabaseListColumnWidths) => {
+  try {
+    localStorage.setItem(
+      LIST_COLUMN_WIDTHS_STORAGE_KEY,
+      JSON.stringify(normalizeListColumnWidths(widths)),
+    );
+  } catch {
+    // Ignore storage access errors.
+  }
+};
+
 export const DEFAULT_LEFT_PANE_WIDTH = 440;
 export const DEFAULT_RIGHT_PANE_WIDTH = 300;
 export const MIN_LEFT_PANE_WIDTH = 220;

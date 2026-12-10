@@ -323,6 +323,7 @@
         "collapse_notes": "Hide notes",
         "expand_notes": "Show notes",
         "resize_list": "Resize list",
+        "resize_column": "Resize the {{column}} column",
         "resize_notes": "Resize notes",
         "maintenance_title": "Database maintenance",
         "maintenance_intro": "Backfill uses the sidebar selection. ⌘/Ctrl-click or Shift-click to multi-select; All selects the current filter.",

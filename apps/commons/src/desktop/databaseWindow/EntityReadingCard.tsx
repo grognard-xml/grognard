@@ -213,8 +213,15 @@ export const EntityReadingCard = memo(function EntityReadingCard({
                 key={`${auth.type}-${auth.value}-${index}`}
                 size="small"
                 variant="outlined"
-                icon={<SourceBadges label={auth.type} compact />}
+                // SourceBadges ignores className, so the wrapper takes MUI's icon class;
+                // the margins match the label's padding on the other side.
+                icon={
+                  <Box component="span" sx={{ display: 'inline-flex' }}>
+                    <SourceBadges label={auth.type} compact />
+                  </Box>
+                }
                 label={auth.value}
+                sx={{ '& .MuiChip-icon': { ml: '8px', mr: '-2px' } }}
                 clickable={Boolean(url)}
                 onClick={
                   url

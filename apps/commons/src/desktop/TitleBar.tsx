@@ -89,7 +89,8 @@ export const TitleBar = () => {
         sx={{ flex: 1, minWidth: 0, overflow: 'hidden' }}
         onDoubleClick={(e) => e.stopPropagation()}
       >
-        <DocumentTabBar />
+        {/* File tabs belong to the editor. In the Database window this stays an empty drag area. */}
+        {!inDatabase && <DocumentTabBar />}
       </Box>
 
       <Box sx={{ flexShrink: 0, px: 0.5 }} style={noDragStyle}>

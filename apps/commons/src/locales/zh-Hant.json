@@ -323,6 +323,7 @@
         "collapse_notes": "隱藏備註",
         "expand_notes": "顯示備註",
         "resize_list": "調整清單寬度",
+        "resize_column": "調整「{{column}}」欄寬",
         "resize_notes": "調整備註寬度",
         "maintenance_title": "資料庫維護",
         "maintenance_intro": "Backfill uses the sidebar selection. ⌘/Ctrl-click or Shift-click to multi-select; All selects the current filter.",

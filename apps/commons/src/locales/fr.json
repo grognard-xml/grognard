@@ -1063,6 +1063,7 @@
         "collapse_notes": "Masquer les notes",
         "expand_notes": "Afficher les notes",
         "resize_list": "Redimensionner la liste",
+        "resize_column": "Redimensionner la colonne « {{column}} »",
         "resize_notes": "Redimensionner les notes",
         "maintenance_title": "Maintenance de la base",
         "maintenance_intro": "Le rétro-remplissage utilise la sélection de la barre latérale. ⌘/Ctrl-clic ou Maj-clic pour une sélection multiple ; Tout sélectionne le filtre courant.",

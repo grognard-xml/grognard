@@ -15,7 +15,14 @@ import {
   toggleListColumn,
   writeStoredListColumns,
   writeStoredPaneLayout,
+  LIST_COLUMN_WIDTHS_STORAGE_KEY,
+  MAX_LIST_COLUMN_WIDTH,
+  MIN_LIST_COLUMN_WIDTH,
+  normalizeListColumnWidths,
+  readStoredListColumnWidths,
+  writeStoredListColumnWidths,
 } from './databaseViewPrefs';
+import { listGridTemplate } from './databaseWindow/databaseListColumns';
 
 describe('database list column prefs', () => {
   beforeEach(() => {
@@ -132,5 +139,33 @@ describe('fitPaneLayout', () => {
       leftWidth: 400,
       rightWidth: NOTES_RAIL_WIDTH,
     });
+  });
+});
+
+describe('list column widths', () => {
+  it('keeps known columns, clamps widths, and drops anything else', () => {
+    expect(
+      normalizeListColumnWidths({
+        name: 20,
+        dates: 140.6,
+        bogus: 100,
+        romanized: 'wide',
+        authority: 5000,
+      }),
+    ).toEqual({ name: MIN_LIST_COLUMN_WIDTH, dates: 141, authority: MAX_LIST_COLUMN_WIDTH });
+    expect(normalizeListColumnWidths(null)).toEqual({});
+    expect(normalizeListColumnWidths([120])).toEqual({});
+  });
+
+  it('round-trips through storage', () => {
+    writeStoredListColumnWidths({ name: 180, dates: 90 });
+    expect(readStoredListColumnWidths()).toEqual({ name: 180, dates: 90 });
+    localStorage.setItem(LIST_COLUMN_WIDTHS_STORAGE_KEY, '{not json');
+    expect(readStoredListColumnWidths()).toEqual({});
+  });
+
+  it('gives a resized column its width and leaves the others flexible', () => {
+    expect(listGridTemplate(['name', 'dates'], { dates: 90 })).toBe('minmax(72px, 1.6fr) 90px');
+    expect(listGridTemplate(['name', 'dates'])).toBe('minmax(72px, 1.6fr) minmax(48px, 1fr)');
   });
 });

@@ -323,6 +323,7 @@
         "collapse_notes": "メモを隠す",
         "expand_notes": "メモを表示",
         "resize_list": "一覧の幅を変える",
+        "resize_column": "「{{column}}」列の幅を変更",
         "resize_notes": "メモの幅を変える",
         "maintenance_title": "データベースメンテナンス",
         "maintenance_intro": "Backfill uses the sidebar selection. ⌘/Ctrl-click or Shift-click to multi-select; All selects the current filter.",

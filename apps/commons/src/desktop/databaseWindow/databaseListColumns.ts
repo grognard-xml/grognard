@@ -1,15 +1,25 @@
 import type { EntitySummary } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/entityOps';
-import type { DatabaseListColumnId } from '../databaseViewPrefs';
+import type { DatabaseListColumnId, DatabaseListColumnWidths } from '../databaseViewPrefs';
 
 export interface DatabaseListSort {
   column: DatabaseListColumnId;
   direction: 'asc' | 'desc';
 }
 
-/** Shared by the header and each virtualized row so the cells line up. */
-export const listGridTemplate = (columns: DatabaseListColumnId[]): string =>
+/**
+ * Shared by the header and each virtualized row so the cells line up. A column
+ * the user resized keeps its width; the others share what is left.
+ */
+export const listGridTemplate = (
+  columns: DatabaseListColumnId[],
+  widths: DatabaseListColumnWidths = {},
+): string =>
   columns
-    .map((column) => (column === 'name' ? 'minmax(72px, 1.6fr)' : 'minmax(48px, 1fr)'))
+    .map((column) => {
+      const width = widths[column];
+      if (width !== undefined) return `${width}px`;
+      return column === 'name' ? 'minmax(72px, 1.6fr)' : 'minmax(48px, 1fr)';
+    })
     .join(' ');
 
 const dateText = (entity: EntitySummary): string => {
