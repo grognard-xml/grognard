@@ -1364,3 +1364,11 @@ The last step of an import (and `finalize_body` run over a file already in the p
 - Adding or renaming to a value the list already has shows "This is already in the list" and keeps what you typed. Undoing the removal of a row that came from an authority brings that row back, with its source, rather than a copy of your own.
 - The rows use the language of the record's primary name, so Japanese office titles are drawn with Japanese glyph shapes. Screen readers announce each row separately ("Roles 2") and the empty row as "Add to Roles".
 - In Traditional Chinese, "Place of origin" now reads 籍貫 instead of 出生地, which means birthplace.
+
+### Database window: review authority data value by value, and preview curation
+
+- The record card ends with a **From authorities** section listing each value imported from an authority such as CBDB or Wikidata that is still waiting for review: a name, a date, a description, coordinates, an office, and so on. Accept or reject each one with ✓ or ✗, as in the editor's database sidebar. The same value from two authorities is one line, with both sources shown. **Show rejected values** lists what you rejected, each with Restore. Only fields that make sense for the record are listed: a place has no birth date.
+- The edit form shows Birth and Death only for people, and dates only for works and offices. Places, organizations, and things have no date fields.
+- **Backfill** and **Auto-clean** now show what they will change before writing anything. Each change has a checkbox, ticked to start; untick any you don't want, or use Select all / Select none, then Apply. Only the ticked changes are written. Unticking a record that Backfill would create also drops every change to that record. Auto-clean writes exactly the list you saw and skips any name that changed in the meantime.
+- Preview lines are in your interface language, dates follow its format (前551年 in Chinese and Japanese), merges name the records instead of their IDs, and long previews scroll smoothly.
+- Changing the text of an office, dynasty, or place of origin that came from an authority now makes it yours, so unlinking that authority no longer removes your correction.
