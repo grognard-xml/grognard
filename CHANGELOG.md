@@ -1340,3 +1340,10 @@ The last step of an import (and `finalize_body` run over a file already in the p
 - The first lookup in a session reads each project file once and notes which entities it mentions. After that, a lookup re-reads only files that changed on disk and files that mention the entity, so moving from record to record stays quick. The search waits until the selection settles, so arrowing through the list does not start a search on every row, and it runs only while the list is visible, not with the notes column collapsed or in **Issues**. Long lists scroll smoothly, and a file with thousands of passages no longer freezes the window.
 - Snippets read as the text does: no spaces are added between Chinese, Japanese, or Tibetan words, and a line break that only wraps the XML is dropped. Long snippets are cut between whole characters, so a rare Han character or a Tibetan stacked letter is never split. Each snippet keeps the passage's `xml:lang`, so Japanese is drawn with Japanese glyph shapes and Tibetan with a Tibetan font.
 - A central-only record explains that it has no project key; this message is now translated into Japanese and Traditional Chinese.
+
+### Database window: resizable columns, no file tabs, clearer layout
+
+- Table columns can be resized: drag the edge of a column heading. Double-click the edge to give the column its automatic width back. From the keyboard, Tab to the edge and use the arrow keys (Shift for larger steps), or Delete to reset. Widths are remembered.
+- The file tabs are hidden in the title bar while the Database window is open, since they belong to the editor. They come back when you return to the editor.
+- A thin vertical line now separates the table, the record card, and the notes column.
+- Authority chips have even spacing on both sides: the database icon no longer touches the chip's left edge.
