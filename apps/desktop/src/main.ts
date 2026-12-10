@@ -329,6 +329,8 @@ import {
   searchEntitySqlite,
   setEntitySqliteRomanizedName,
   autoCleanEntitySqliteNames,
+  previewAutoCleanEntitySqliteNames,
+  applyAutoCleanPreviewEntitySqlite,
   setEntitySqliteUserDate,
   setEntitySqliteUserWorkAuthors,
   setEntitySqliteUserWorkDate,
@@ -2603,6 +2605,27 @@ const registerIpcHandlers = () => {
       await assertRendererReadPath(request.databasePath);
       await assertRendererWritePath(request.databasePath);
       return autoCleanEntitySqliteNames(request);
+    },
+  );
+  ipcMain.handle(
+    'entitySqlite:previewAutoCleanNames',
+    async (
+      _event,
+      request: import('./entityDbSqlite/readService').EntitySqliteAutoCleanNamesRequest,
+    ) => {
+      await assertRendererReadPath(request.databasePath);
+      return previewAutoCleanEntitySqliteNames(request);
+    },
+  );
+  ipcMain.handle(
+    'entitySqlite:applyAutoCleanPreview',
+    async (
+      _event,
+      request: import('./entityDbSqlite/readService').EntitySqliteApplyAutoCleanPreviewRequest,
+    ) => {
+      await assertRendererReadPath(request.databasePath);
+      await assertRendererWritePath(request.databasePath);
+      return applyAutoCleanPreviewEntitySqlite(request);
     },
   );
   ipcMain.handle(

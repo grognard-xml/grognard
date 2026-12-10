@@ -383,11 +383,531 @@ async function resolveOrCreateByAuthority(
   return id;
 }
 
+/** One write Backfill would make. Apply replays these and does not look authorities up again. */
+export type BackfillOperation =
+  | { kind: 'patch'; input: Parameters<EntityStore['sqliteApplyAuthorityBackfillPatch']>[0] }
+  | { kind: 'attach'; entityId: string; type: string; value: string }
+  | { kind: 'setUserDate'; input: Parameters<EntityStore['sqliteSetUserDate']>[0] }
+  | { kind: 'tombstoneNames'; entityId: string; text: string; reason?: string }
+  | { kind: 'setRomanized'; entityId: string; text: string; language?: string }
+  | { kind: 'addName'; input: Parameters<EntityStore['sqliteAddName']>[0] }
+  | { kind: 'create'; input: Parameters<EntityStore['sqliteCreatePopulated']>[0] }
+  | { kind: 'merge'; keepId: string; dropIds: string[] };
+
+/** One line in the confirm dialog: the entity, the field, the value, and where it came from. */
+export interface BackfillPreviewLine {
+  /** Names this value inside the operation list; pass unticked ids to {@link selectBackfillOperations}. */
+  id: string;
+  entityId: string;
+  field:
+    | 'name'
+    | 'date'
+    | 'dynasty'
+    | 'origin'
+    | 'office'
+    | 'title'
+    | 'authority'
+    | 'romanization'
+    | 'family'
+    | 'given'
+    | 'author'
+    | 'clearDate'
+    | 'dropName'
+    | 'merge'
+    | 'create'
+    | 'coordinates'
+    | 'level'
+    | 'storage';
+  value: string;
+  source: string | null;
+  /** For a date: the years, so the dialog can write them in the interface's date format. */
+  years?: { start: number | null; end: number | null };
+  /** For a merge: the records merged away, so the dialog can name them. */
+  relatedIds?: string[];
+}
+
+type PatchInput = Parameters<EntityStore['sqliteApplyAuthorityBackfillPatch']>[0];
+
+/** Patch lists whose items are each one value the user can untick. */
+const PATCH_LISTS = [
+  'names',
+  'dates',
+  'clearAuthorityVitalSources',
+  'nationalities',
+  'origins',
+  'offices',
+  'nobleTitles',
+  'workAuthors',
+  'geo',
+  'adminLevels',
+  'sourceEntries',
+] as const;
+type PatchList = (typeof PATCH_LISTS)[number];
+
+/** Patch fields that are one value each. */
+const PATCH_SCALARS = ['familyName', 'givenName', 'romanized', 'workDate', 'storageMode'] as const;
+type PatchScalar = (typeof PATCH_SCALARS)[number];
+
+function patchChangesSomething(input: PatchInput): boolean {
+  return Boolean(
+    input.names?.some((name) => name.text.trim()) ||
+    input.familyName?.trim() ||
+    input.givenName?.trim() ||
+    input.romanized?.text.trim() ||
+    input.dates?.some((date) => date.startYear != null || date.endYear != null) ||
+    input.clearAuthorityVitalSources?.length ||
+    input.nationalities?.length ||
+    input.origins?.length ||
+    input.offices?.length ||
+    input.nobleTitles?.length ||
+    input.workAuthors?.length ||
+    input.workDate ||
+    input.geo?.length ||
+    input.adminLevels?.length ||
+    input.sourceEntries?.length ||
+    input.authorityCaches?.length ||
+    input.storageMode,
+  );
+}
+
+/** Line for one value of a patch; `part` is `list:index` or a scalar field name. */
+function patchLine(
+  operationIndex: number,
+  part: string,
+  entityId: string,
+  field: BackfillPreviewLine['field'],
+  value: string,
+  source?: string | null,
+  extra?: Pick<BackfillPreviewLine, 'years' | 'relatedIds'>,
+): BackfillPreviewLine | null {
+  const text = value.trim();
+  if (!text) return null;
+  return {
+    id: `${operationIndex}:${part}`,
+    entityId,
+    field,
+    value: text,
+    source: source?.trim() || null,
+    ...extra,
+  };
+}
+
+/** Turn one stored write into the lines the confirm dialog shows, one per value. */
+export function describeBackfillOperation(
+  operation: BackfillOperation,
+  operationIndex = 0,
+): BackfillPreviewLine[] {
+  const lines: (BackfillPreviewLine | null)[] = [];
+  const whole = (
+    entityId: string,
+    field: BackfillPreviewLine['field'],
+    value: string,
+    source?: string | null,
+    extra?: Pick<BackfillPreviewLine, 'years' | 'relatedIds'>,
+  ) => lines.push(patchLine(operationIndex, '*', entityId, field, value, source, extra));
+  switch (operation.kind) {
+    case 'patch': {
+      const input = operation.input;
+      const id = input.entityId;
+      const at = (list: PatchList, index: number) => `${list}:${index}`;
+      (input.names ?? []).forEach((name, index) =>
+        lines.push(
+          patchLine(operationIndex, at('names', index), id, 'name', name.text, name.source),
+        ),
+      );
+      if (input.familyName) {
+        lines.push(patchLine(operationIndex, 'familyName', id, 'family', input.familyName));
+      }
+      if (input.givenName) {
+        lines.push(patchLine(operationIndex, 'givenName', id, 'given', input.givenName));
+      }
+      if (input.romanized?.text) {
+        lines.push(
+          patchLine(operationIndex, 'romanized', id, 'romanization', input.romanized.text),
+        );
+      }
+      (input.dates ?? []).forEach((date, index) => {
+        if (date.startYear == null && date.endYear == null) return;
+        lines.push(
+          patchLine(
+            operationIndex,
+            at('dates', index),
+            id,
+            'date',
+            `${date.startYear ?? ''}–${date.endYear ?? ''}`,
+            date.source,
+            { years: { start: date.startYear ?? null, end: date.endYear ?? null } },
+          ),
+        );
+      });
+      (input.clearAuthorityVitalSources ?? []).forEach((source, index) =>
+        lines.push(
+          patchLine(
+            operationIndex,
+            at('clearAuthorityVitalSources', index),
+            id,
+            'clearDate',
+            source,
+            source,
+          ),
+        ),
+      );
+      (input.nationalities ?? []).forEach((row, index) =>
+        lines.push(
+          patchLine(
+            operationIndex,
+            at('nationalities', index),
+            id,
+            'dynasty',
+            row.label,
+            row.source,
+          ),
+        ),
+      );
+      (input.origins ?? []).forEach((row, index) =>
+        lines.push(
+          patchLine(operationIndex, at('origins', index), id, 'origin', row.label, row.source),
+        ),
+      );
+      (input.offices ?? []).forEach((row, index) =>
+        lines.push(
+          patchLine(operationIndex, at('offices', index), id, 'office', row.label, row.source),
+        ),
+      );
+      (input.nobleTitles ?? []).forEach((row, index) =>
+        lines.push(
+          patchLine(
+            operationIndex,
+            at('nobleTitles', index),
+            id,
+            'title',
+            [row.placeName, row.roleName, row.posthumousName].filter(Boolean).join(' '),
+            row.source,
+          ),
+        ),
+      );
+      (input.workAuthors ?? []).forEach((row, index) =>
+        lines.push(
+          patchLine(operationIndex, at('workAuthors', index), id, 'author', row.name, row.source),
+        ),
+      );
+      if (input.workDate && (input.workDate.startYear != null || input.workDate.endYear != null)) {
+        lines.push(
+          patchLine(
+            operationIndex,
+            'workDate',
+            id,
+            'date',
+            `${input.workDate.startYear ?? ''}–${input.workDate.endYear ?? ''}`,
+            input.workDate.source,
+            {
+              years: {
+                start: input.workDate.startYear ?? null,
+                end: input.workDate.endYear ?? null,
+              },
+            },
+          ),
+        );
+      }
+      (input.geo ?? []).forEach((row, index) =>
+        lines.push(
+          patchLine(
+            operationIndex,
+            at('geo', index),
+            id,
+            'coordinates',
+            `${Number(row.lat).toFixed(4)}, ${Number(row.lon).toFixed(4)}`,
+            row.source,
+          ),
+        ),
+      );
+      (input.adminLevels ?? []).forEach((row, index) =>
+        lines.push(
+          patchLine(operationIndex, at('adminLevels', index), id, 'level', row.level, row.source),
+        ),
+      );
+      (input.sourceEntries ?? []).forEach((row, index) =>
+        lines.push(
+          patchLine(
+            operationIndex,
+            at('sourceEntries', index),
+            id,
+            'authority',
+            row.authId,
+            row.source,
+          ),
+        ),
+      );
+      // Authority caches are bookkeeping for later lookups, not values: they
+      // are written with the rest of the patch and have no line.
+      if (input.storageMode) {
+        lines.push(patchLine(operationIndex, 'storageMode', id, 'storage', input.storageMode));
+      }
+      break;
+    }
+    case 'attach':
+      whole(
+        operation.entityId,
+        'authority',
+        `${operation.type} ${operation.value}`,
+        operation.type,
+      );
+      break;
+    case 'setUserDate':
+      whole(
+        operation.input.entityId,
+        operation.input.year == null ? 'clearDate' : 'date',
+        operation.input.year == null ? operation.input.part : String(operation.input.year),
+        null,
+        operation.input.year == null
+          ? undefined
+          : { years: { start: operation.input.year, end: null } },
+      );
+      break;
+    case 'tombstoneNames':
+      whole(operation.entityId, 'dropName', operation.text);
+      break;
+    case 'setRomanized':
+      whole(operation.entityId, 'romanization', operation.text);
+      break;
+    case 'addName':
+      whole(operation.input.entityId, 'name', operation.input.text, operation.input.source);
+      break;
+    case 'create': {
+      const name =
+        operation.input.names?.find((row) => row.text.trim())?.text ?? operation.input.id;
+      whole(operation.input.id, 'create', name);
+      break;
+    }
+    case 'merge':
+      whole(operation.keepId, 'merge', operation.dropIds.join(', '), null, {
+        relatedIds: operation.dropIds,
+      });
+      break;
+    default:
+      break;
+  }
+  return lines.filter((line): line is BackfillPreviewLine => line != null);
+}
+
+/** Every line of a collected run, with ids that {@link selectBackfillOperations} understands. */
+export function describeBackfillOperations(
+  operations: readonly BackfillOperation[],
+): BackfillPreviewLine[] {
+  return operations.flatMap((operation, index) => describeBackfillOperation(operation, index));
+}
+
+const targetOf = (operation: BackfillOperation): string | null => {
+  switch (operation.kind) {
+    case 'patch':
+    case 'setUserDate':
+    case 'addName':
+      return operation.input.entityId;
+    case 'attach':
+    case 'tombstoneNames':
+    case 'setRomanized':
+      return operation.entityId;
+    case 'merge':
+      return operation.keepId;
+    default:
+      return null;
+  }
+};
+
+/**
+ * The operations to write when the lines in `excluded` are unticked. A patch
+ * loses the unticked values and is dropped when nothing is left. Any other
+ * operation is one line and is kept or dropped whole. Unticking a new record
+ * also drops every write to it, since the record will not exist.
+ */
+export function selectBackfillOperations(
+  operations: readonly BackfillOperation[],
+  excluded: ReadonlySet<string>,
+): BackfillOperation[] {
+  if (excluded.size === 0) return [...operations];
+  const skippedCreates = new Set<string>();
+  const selected: BackfillOperation[] = [];
+  operations.forEach((operation, index) => {
+    if (operation.kind === 'create') {
+      if (excluded.has(`${index}:*`)) skippedCreates.add(operation.input.id);
+      else selected.push(operation);
+      return;
+    }
+    const target = targetOf(operation);
+    if (target && skippedCreates.has(target)) return;
+    if (operation.kind !== 'patch') {
+      if (!excluded.has(`${index}:*`)) selected.push(operation);
+      return;
+    }
+    const input: PatchInput = { ...operation.input };
+    let removed = false;
+    for (const list of PATCH_LISTS) {
+      const items = input[list] as unknown[] | undefined;
+      if (!items) continue;
+      const kept = items.filter((_, itemIndex) => !excluded.has(`${index}:${list}:${itemIndex}`));
+      if (kept.length !== items.length) {
+        removed = true;
+        (input as Record<PatchList, unknown[] | undefined>)[list] =
+          kept.length > 0 ? kept : undefined;
+      }
+    }
+    for (const scalar of PATCH_SCALARS) {
+      if (input[scalar] != null && excluded.has(`${index}:${scalar}`)) {
+        removed = true;
+        (input as Record<PatchScalar, unknown>)[scalar] = undefined;
+      }
+    }
+    if (!removed || patchChangesSomething(input)) {
+      selected.push(removed ? { kind: 'patch', input } : operation);
+    }
+  });
+  return selected;
+}
+
+/**
+ * Run the lookups against `real`, but keep every write in `operations`.
+ * Reads of a summary or an authority id include those recorded writes, so the
+ * later patch is the same one a real run would compute.
+ */
+function collectingStore(real: EntityStore, operations: BackfillOperation[]): EntityStore {
+  const attached: { entityId: string; type: string; value: string }[] = [];
+  const created: { kind: string; type: string; value: string; id: string }[] = [];
+
+  const summaryWithAttaches = async (id: string) => {
+    const summary = await real.sqliteEntitySummary(id);
+    const extra = attached.filter((row) => row.entityId === id);
+    if (!summary || typeof summary !== 'object' || extra.length === 0) return summary;
+    const row = summary as { authorities?: { type: string; value: string }[] };
+    const authorities = [...(row.authorities ?? [])];
+    for (const auth of extra) {
+      if (!authorities.some((have) => have.type === auth.type && have.value === auth.value)) {
+        authorities.push({ type: auth.type, value: auth.value });
+      }
+    }
+    return { ...row, authorities };
+  };
+
+  const findRecorded = (kind: string, type: string, value: string): string | null => {
+    const made = created.find(
+      (row) => row.kind === kind && row.type === type && row.value === value,
+    );
+    if (made) return made.id;
+    const linked = attached.find((row) => row.type === type && row.value === value);
+    return linked?.entityId ?? null;
+  };
+
+  return new Proxy(real, {
+    get(target, prop, receiver) {
+      if (prop === 'sqliteApplyAuthorityBackfillPatch') {
+        return async (input: Parameters<EntityStore['sqliteApplyAuthorityBackfillPatch']>[0]) => {
+          const changed = patchChangesSomething(input);
+          if (changed) operations.push({ kind: 'patch', input });
+          return { changed, namesAdded: input.names?.length ?? 0 };
+        };
+      }
+      if (prop === 'sqliteAttachAuthority') {
+        return async (entityId: string, type: string, value: string) => {
+          operations.push({ kind: 'attach', entityId, type, value });
+          attached.push({ entityId, type, value });
+          return true;
+        };
+      }
+      if (prop === 'sqliteSetUserDate') {
+        return async (input: Parameters<EntityStore['sqliteSetUserDate']>[0]) => {
+          operations.push({ kind: 'setUserDate', input });
+        };
+      }
+      if (prop === 'sqliteTombstoneNames') {
+        return async (entityId: string, text: string, reason?: string) => {
+          operations.push({ kind: 'tombstoneNames', entityId, text, reason });
+          return 1;
+        };
+      }
+      if (prop === 'sqliteSetRomanizedName') {
+        return async (entityId: string, text: string, language?: string) => {
+          operations.push({ kind: 'setRomanized', entityId, text, language });
+        };
+      }
+      if (prop === 'sqliteAddName') {
+        return async (input: Parameters<EntityStore['sqliteAddName']>[0]) => {
+          operations.push({ kind: 'addName', input });
+          return {};
+        };
+      }
+      if (prop === 'sqliteCreatePopulated') {
+        return async (input: Parameters<EntityStore['sqliteCreatePopulated']>[0]) => {
+          operations.push({ kind: 'create', input });
+          for (const auth of input.authorities ?? []) {
+            created.push({ kind: input.kind, type: auth.type, value: auth.value, id: input.id });
+          }
+          return input.id;
+        };
+      }
+      if (prop === 'sqliteMerge') {
+        return async (keepId: string, dropIds: string[]) => {
+          operations.push({ kind: 'merge', keepId, dropIds });
+          return {
+            keepId,
+            remap: Object.fromEntries(dropIds.map((id) => [id, keepId])),
+            centralConflicts: [],
+          };
+        };
+      }
+      if (prop === 'sqliteEntitySummary') return (id: string) => summaryWithAttaches(id);
+      if (prop === 'sqliteFindByAuthority') {
+        return async (kind: string, type: string, value: string) =>
+          findRecorded(kind, type, value) ??
+          target.sqliteFindByAuthority(kind as never, type, value);
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  }) as EntityStore;
+}
+
+/** Write the list the user confirmed. Does not look the authorities up again. */
+export async function applyBackfillOperations(
+  store: EntityStore,
+  operations: readonly BackfillOperation[],
+): Promise<void> {
+  for (const operation of operations) {
+    switch (operation.kind) {
+      case 'patch':
+        await store.sqliteApplyAuthorityBackfillPatch(operation.input);
+        break;
+      case 'attach':
+        await store.sqliteAttachAuthority(operation.entityId, operation.type, operation.value);
+        break;
+      case 'setUserDate':
+        await store.sqliteSetUserDate(operation.input);
+        break;
+      case 'tombstoneNames':
+        await store.sqliteTombstoneNames(operation.entityId, operation.text, operation.reason);
+        break;
+      case 'setRomanized':
+        await store.sqliteSetRomanizedName(operation.entityId, operation.text, operation.language);
+        break;
+      case 'addName':
+        await store.sqliteAddName(operation.input);
+        break;
+      case 'create':
+        await store.sqliteCreatePopulated(operation.input);
+        break;
+      case 'merge':
+        await store.sqliteMerge(operation.keepId, operation.dropIds);
+        break;
+      default:
+        break;
+    }
+  }
+}
+
 /**
  * Enrich linked persons (and Wikidata works) via SQLite authority patches.
+ * Pass `collect: true` to look the writes up and return them without saving.
  */
 export async function backfillEntitiesSqlite(
-  store: EntityStore,
+  inputStore: EntityStore,
   options: {
     entityIds?: string[];
     readPackFile?: (packId: AuthorityPackId) => Promise<AuthorityPackContent>;
@@ -423,8 +943,15 @@ export async function backfillEntitiesSqlite(
     lookupPackRowsByIds?: AuthorityPackRowsByIdsFn;
     /** Yield between entities so the UI can paint progress (default: microtask). */
     yieldFn?: () => Promise<void>;
+    /**
+     * Look up every write and return it on `operations`. Nothing is saved.
+     * Apply replays that list, so the confirmed lines are the lines that are written.
+     */
+    collect?: boolean;
   } = {},
-): Promise<NameBackfillResult> {
+): Promise<NameBackfillResult & { operations?: BackfillOperation[] }> {
+  const collected: BackfillOperation[] = [];
+  const store = options.collect ? collectingStore(inputStore, collected) : inputStore;
   const {
     entityIds,
     readPackFile,
@@ -1295,5 +1822,6 @@ export async function backfillEntitiesSqlite(
     bridgeLinksAttached,
     bridgeDuplicatesMerged,
     bridgeConflicts,
+    ...(options.collect ? { operations: collected } : {}),
   };
 }

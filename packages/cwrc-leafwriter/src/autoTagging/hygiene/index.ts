@@ -15,6 +15,7 @@ export {
   autoCleanEntities,
   collapseRomanizationSpaces,
   isJoinableRomanizationDiff,
+  previewAutoCleanFindings,
   scanJoinableRomanizations,
   scanOrphanShortNameSplits,
   type AutoCleanReport,

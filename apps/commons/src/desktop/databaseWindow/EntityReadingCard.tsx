@@ -14,6 +14,7 @@ import type { EntitySummary } from '../../../../../packages/cwrc-leafwriter/src/
 import { openExternalUrl } from '../../../../../packages/cwrc-leafwriter/src/utilities/DOM';
 import { TIBETAN_EDITOR_FONT_FAMILY } from '../../../../../packages/cwrc-leafwriter/src/utilities/tibetanEditorFonts';
 import { authorityLookupUrl } from '../entityDb/authorityLinks';
+import { EntityReviewSection, type ReviewAction } from './EntityReviewSection';
 import {
   joinReadingValues,
   readingDateFormatFor,
@@ -28,6 +29,7 @@ import {
   type ReadingDateFormat,
   type ReadingName,
 } from './readingCard';
+import type { ReviewRow } from './reviewRows';
 
 const SIDEBAR = 'LWC.desktop.sidebar.database';
 const WINDOW = 'LWC.desktop.database_window';
@@ -131,9 +133,14 @@ function ValueLine({ children }: { children: ReactNode }) {
 export const EntityReadingCard = memo(function EntityReadingCard({
   entity,
   onOpenMap,
+  onReview,
+  reviewBusy = false,
 }: {
   entity: EntitySummary;
   onOpenMap?: () => void;
+  /** Accept, reject, or restore one imported value. Without it the review list is hidden. */
+  onReview?: (action: ReviewAction, row: ReviewRow) => void;
+  reviewBusy?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const dateFormat = useReadingDateFormat(i18n.resolvedLanguage ?? i18n.language);
@@ -339,6 +346,15 @@ export const EntityReadingCard = memo(function EntityReadingCard({
         <Section title={t(`${SIDEBAR}.subtype_filter`)}>
           <ValueLine>{entity.subtype.trim()}</ValueLine>
         </Section>
+      )}
+
+      {onReview && (
+        <EntityReviewSection
+          entity={entity}
+          dateFormat={dateFormat}
+          busy={reviewBusy}
+          onReview={onReview}
+        />
       )}
     </Box>
   );

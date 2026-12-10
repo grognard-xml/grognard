@@ -2370,7 +2370,7 @@ describe('Phase 5: persisted place clusters (admin level, source-entry dates, st
     await repository.close();
   });
 
-  it('renames an authority office in place and keeps its origin', async () => {
+  it("renames an authority office in place and makes it the user's", async () => {
     const repository = await EntitySqliteRepository.open();
     await repository.createPopulatedEntity({
       id: 'person-office-rename',
@@ -2400,7 +2400,7 @@ describe('Phase 5: persisted place clusters (admin level, source-entry dates, st
       (row) => row.element === 'affiliation' && row.status === 'active',
     );
     expect(renamed?.value).toBe('尚書');
-    expect(renamed?.origin).toBe('authority');
+    expect(renamed?.origin).toBe('user');
     expect(renamed?.source).toBe('cbdb');
     expect(renamed?.key).toBe(office?.key);
     await repository.close();
@@ -2447,7 +2447,111 @@ describe('Phase 5: persisted place clusters (admin level, source-entry dates, st
     );
     expect(renamed?.value).toBe('中書令');
     expect(renamed?.ref).toBeNull();
-    expect(renamed?.origin).toBe('authority');
+    expect(renamed?.origin).toBe('user');
+    await repository.close();
+  });
+
+  it('previews a duplicate name and a nan name without deleting them', async () => {
+    const repository = await EntitySqliteRepository.open();
+    await repository.createEntity({ id: 'person-preview', kind: 'person' });
+    await repository.addName({
+      entityId: 'person-preview',
+      text: '郭璞',
+      isPrimary: true,
+      origin: 'user',
+    });
+    const now = '2026-01-01T00:00:00.000Z';
+    const insert = `INSERT INTO entity_names
+         (entity_id, text, name_type, name_role, language, is_primary, origin, source, status, created_at, updated_at)
+       VALUES (?, ?, 'courtesy', 'variant', NULL, 0, 'user', NULL, 'active', ?, ?)`;
+    await repository.backend.run(insert, ['person-preview', '景純', now, now]);
+    await repository.backend.run(insert, ['person-preview', '景純', now, now]);
+    await repository.backend.run(
+      `INSERT INTO entity_names
+           (entity_id, text, name_type, name_role, language, is_primary, origin, source, status, created_at, updated_at)
+         VALUES (?, 'nan', NULL, 'variant', NULL, 0, 'user', NULL, 'active', ?, ?)`,
+      ['person-preview', now, now],
+    );
+
+    const preview = await repository.previewAutoCleanNames();
+    expect(preview).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'dropDuplicate',
+          entityId: 'person-preview',
+          text: '景純',
+        }),
+        expect.objectContaining({ action: 'dropNan', entityId: 'person-preview', text: 'nan' }),
+      ]),
+    );
+
+    const remaining = (await repository.backend.all(
+      `SELECT text FROM entity_names WHERE entity_id = ? AND status = 'active' ORDER BY id`,
+      ['person-preview'],
+    )) as { text: string }[];
+    expect(remaining.map((row) => row.text)).toEqual(['郭璞', '景純', '景純', 'nan']);
+    await repository.close();
+  });
+
+  it('applies only the kept Auto-clean rows', async () => {
+    const repository = await EntitySqliteRepository.open();
+    await repository.createEntity({ id: 'person-apply', kind: 'person' });
+    await repository.addName({
+      entityId: 'person-apply',
+      text: '郭璞',
+      isPrimary: true,
+      origin: 'user',
+    });
+    const now = '2026-01-01T00:00:00.000Z';
+    const insert = `INSERT INTO entity_names
+         (entity_id, text, name_type, name_role, language, is_primary, origin, source, status, created_at, updated_at)
+       VALUES (?, ?, ?, 'variant', NULL, 0, ?, ?, 'active', ?, ?)`;
+    await repository.backend.run(insert, [
+      'person-apply',
+      '景純',
+      'courtesy',
+      'user',
+      null,
+      now,
+      now,
+    ]);
+    await repository.backend.run(insert, [
+      'person-apply',
+      '景純',
+      'courtesy',
+      'user',
+      null,
+      now,
+      now,
+    ]);
+    await repository.backend.run(insert, [
+      'person-apply',
+      'nan',
+      null,
+      'authority',
+      'CBDB:1',
+      now,
+      now,
+    ]);
+
+    const preview = await repository.previewAutoCleanNames();
+    const nan = preview.find((item) => item.action === 'dropNan');
+    expect(nan?.rowId).toEqual(expect.any(Number));
+    // Untick the duplicate; keep the nan row.
+    expect(await repository.applyAutoCleanPreview(nan ? [nan] : [])).toBe(1);
+
+    const rows = (await repository.backend.all(
+      `SELECT text, status FROM entity_names WHERE entity_id = ? ORDER BY id`,
+      ['person-apply'],
+    )) as { text: string; status: string }[];
+    expect(rows).toEqual([
+      { text: '郭璞', status: 'active' },
+      { text: '景純', status: 'active' },
+      { text: '景純', status: 'active' },
+      { text: 'nan', status: 'rejected' },
+    ]);
+    // Applying the same row again writes nothing.
+    expect(await repository.applyAutoCleanPreview(nan ? [nan] : [])).toBe(0);
     await repository.close();
   });
 });

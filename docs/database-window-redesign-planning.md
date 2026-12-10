@@ -1,10 +1,10 @@
 # Database window: read, edit, curate
 
-**Status (2026-12-10):** Draft. **Phases 1 (browse chrome), 2 (reading card), 3 (corpus occurrences), 4 (edit mode), and 5 (repeatable rows) are done.** Active redesign of the shipped Database window. The window already lists, searches, and displays entities (V0–V4 in [entity-database-viewer-planning.md](entity-database-viewer-planning.md)). This doc is about how that window should feel in daily scholarly use. Companion to [entity-fast-entry-planning.md](entity-fast-entry-planning.md) (spreadsheet-style bulk edit; deferred to phase 7 here).
+**Status (2026-12-10):** Draft. **Phases 1 (browse chrome), 2 (reading card), 3 (corpus occurrences), 4 (edit mode), 5 (repeatable rows), and 6 (curation previews) are done.** Active redesign of the shipped Database window. The window already lists, searches, and displays entities (V0–V4 in [entity-database-viewer-planning.md](entity-database-viewer-planning.md)). This doc is about how that window should feel in daily scholarly use. Companion to [entity-fast-entry-planning.md](entity-fast-entry-planning.md) (spreadsheet-style bulk edit; deferred to phase 7 here).
 
 ## 1. Why this doc exists
 
-The Database window is the place to consult a person, place, text, or other entity outside the XML editor. Phase 1 moved maintenance into the Issues review and turned the entity list into a compact table. Phase 2 replaces the open record with a reading card: empty sections are hidden, date qualifiers are kept, and authority ids that have a public page open outward. The merge queue still uses the comparison card. Phase 3 lists every tagged passage of the selected entity in the right column and opens the editor on the one you choose. Phase 4 adds Edit on the centre card: one field saves itself, and the last saved field can be undone. Phase 5 edits a person's offices, dynasties, and places of origin one row at a time.
+The Database window is the place to consult a person, place, text, or other entity outside the XML editor. Phase 1 moved maintenance into the Issues review and turned the entity list into a compact table. Phase 2 replaces the open record with a reading card: empty sections are hidden, date qualifiers are kept, and authority ids that have a public page open outward. The merge queue still uses the comparison card. Phase 3 lists every tagged passage of the selected entity in the right column and opens the editor on the one you choose. Phase 4 adds Edit on the centre card: one field saves itself, and the last saved field can be undone. Phase 5 edits a person's offices, dynasties, and places of origin one row at a time. Phase 6 lists the writes Backfill and Auto-clean would make, and saves them only after Apply.
 
 Two activities are different, and they need different presentations of the same record:
 
@@ -68,7 +68,7 @@ The window already searches as plain text first. The query is folded (so romaniz
 | Action               | What it does now                                                                                                                                                                                                   |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Run scans, Harvest   | Build a review queue and switch the centre pane to Issues: Prev/Next, Accept, Skip, Mark intentional, and a side-by-side merge with a choice of which record to keep. Accepted fixes stay local until Save & exit. |
-| Backfill, Auto-clean | Write to the database immediately, then reload. The only report is a snackbar count. There is no preview of fields to be added or of before-and-after values.                                                      |
+| Backfill, Auto-clean | Look the writes up and list them. Apply writes that list; Cancel writes nothing. An empty list has no Apply button. Concordance refresh stays off this selected path.                                              |
 
 Harvest already lists project XML files and reads them. The occurrence list uses that same walk, looking for the selected entity's project key.
 
@@ -92,7 +92,7 @@ Keep three columns. Change what they are for, and how much room each one gets.
 
 All three columns resizable. The right column collapsible, so a wide reading card is the default and maintenance is one step away.
 
-Cleaning has left the permanent sidebar (phase 1). Scans, harvest, and merges stay the Issues pane. Backfill and Auto-clean still write immediately; a preview before they write is phase 6. They live at the top of Issues, not beside the open record.
+Cleaning has left the permanent sidebar (phase 1). Scans, harvest, and merges stay the Issues pane. Backfill and Auto-clean list their writes and save them only after Apply. They live at the top of Issues, not beside the open record.
 
 ## 5. View and edit are different presentations
 
@@ -187,14 +187,14 @@ Field keys, only while a field in this window is being edited:
 
 ### Phase 6 — Curation previews
 
-**Change.** Leave the Issues queue (scans, harvest, merge) as the curation workspace. Add the missing preview for the two actions that write immediately:
+**Status.** Done (2026-12-10).
 
-- Backfill: which fields will be added, from which authority, before apply.
-- Auto-clean: before-and-after values, before apply.
+**Change.** Leave the Issues queue (scans, harvest, merge) as the curation workspace. Backfill and Auto-clean list the writes they would make. Apply writes that list. Cancel writes nothing.
 
-A count summary (duplicates, missing authority links, incomplete records) can sit on that workspace. It is a view over the findings the scans already compute, not a new detector.
+- Backfill: which fields will be added, from which authority, before apply. Apply replays the stored operations and does not look the authorities up again.
+- Auto-clean: before-and-after values, before apply. Apply is the existing auto-clean writer.
 
-Bulk actions on a multi-selection already have a hook: Backfill uses `selectedIds`. Further bulk actions belong on a toolbar that appears when more than one row is selected, not on the reading card.
+**Deferred.** A count of duplicates and missing links, and any further bulk toolbar, wait. The Issues chip already shows how many findings a scan produced. Further bulk actions belong on a toolbar that appears when more than one row is selected, not on the reading card.
 
 **Impact.** High. The review queue itself does not need to be reinvented.
 

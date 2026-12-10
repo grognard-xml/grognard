@@ -274,6 +274,33 @@ declare global {
       removedUntyped: number;
       promotedRomanizations: number;
     }>;
+    entitySqlitePreviewAutoCleanNames?: (request: { databasePath: string }) => Promise<
+      {
+        action:
+          | 'promoteRomanization'
+          | 'dropDuplicate'
+          | 'dropNan'
+          | 'dropInvalidFamilyGiven'
+          | 'dropUntyped';
+        entityId: string;
+        text: string;
+        rowId: number | null;
+      }[]
+    >;
+    entitySqliteApplyAutoCleanPreview?: (request: {
+      databasePath: string;
+      items: {
+        action:
+          | 'promoteRomanization'
+          | 'dropDuplicate'
+          | 'dropNan'
+          | 'dropInvalidFamilyGiven'
+          | 'dropUntyped';
+        entityId: string;
+        text: string;
+        rowId: number | null;
+      }[];
+    }) => Promise<number>;
     entitySqliteApplyConcordance?: (request: {
       databasePath: string;
       associations: Array<{

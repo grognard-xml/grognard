@@ -43,6 +43,7 @@ import {
   type SqliteEntityNote,
   type SqliteEntityRelation,
   type SqliteValueStatus,
+  type AutoCleanPreviewAction,
 } from './repository';
 
 export interface EntitySqliteReadRequest {
@@ -223,6 +224,18 @@ export interface EntitySqliteAutoCleanNamesResult {
   removedInvalidFamilyGiven: number;
   removedUntyped: number;
   promotedRomanizations: number;
+}
+
+export interface EntitySqliteAutoCleanPreviewItem {
+  action: AutoCleanPreviewAction;
+  entityId: string;
+  text: string;
+  rowId: number | null;
+}
+
+export interface EntitySqliteApplyAutoCleanPreviewRequest {
+  databasePath: string;
+  items: EntitySqliteAutoCleanPreviewItem[];
 }
 
 export interface EntitySqliteApplyConcordanceRequest {
@@ -856,6 +869,22 @@ export async function autoCleanEntitySqliteNames(
   if (!validDatabasePath(request.databasePath))
     throw new Error('Invalid entity SQLite database path.');
   return (await repositoryFor(request.databasePath)).autoCleanNames();
+}
+
+export async function previewAutoCleanEntitySqliteNames(
+  request: EntitySqliteAutoCleanNamesRequest,
+): Promise<EntitySqliteAutoCleanPreviewItem[]> {
+  if (!validDatabasePath(request.databasePath))
+    throw new Error('Invalid entity SQLite database path.');
+  return (await repositoryFor(request.databasePath)).previewAutoCleanNames();
+}
+
+export async function applyAutoCleanPreviewEntitySqlite(
+  request: EntitySqliteApplyAutoCleanPreviewRequest,
+): Promise<number> {
+  if (!validDatabasePath(request.databasePath))
+    throw new Error('Invalid entity SQLite database path.');
+  return (await repositoryFor(request.databasePath)).applyAutoCleanPreview(request.items);
 }
 
 export async function softDeleteEntitySqlite(

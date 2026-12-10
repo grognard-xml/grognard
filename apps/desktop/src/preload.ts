@@ -742,6 +742,12 @@ export interface ElectronAPI {
   entitySqliteAutoCleanNames: (
     request: import('./entityDbSqlite/readService').EntitySqliteAutoCleanNamesRequest,
   ) => Promise<import('./entityDbSqlite/readService').EntitySqliteAutoCleanNamesResult>;
+  entitySqlitePreviewAutoCleanNames: (
+    request: import('./entityDbSqlite/readService').EntitySqliteAutoCleanNamesRequest,
+  ) => Promise<import('./entityDbSqlite/readService').EntitySqliteAutoCleanPreviewItem[]>;
+  entitySqliteApplyAutoCleanPreview: (
+    request: import('./entityDbSqlite/readService').EntitySqliteApplyAutoCleanPreviewRequest,
+  ) => Promise<number>;
   entitySqliteApplyConcordance: (
     request: import('./entityDbSqlite/readService').EntitySqliteApplyConcordanceRequest,
   ) => Promise<import('./entityDbSqlite/repository').SqliteConcordanceImportResult>;
@@ -1356,6 +1362,10 @@ const electronAPI: ElectronAPI = {
     ipcRenderer.invoke('entitySqlite:setRomanizedName', request),
   entitySqliteAutoCleanNames: (request) =>
     ipcRenderer.invoke('entitySqlite:autoCleanNames', request),
+  entitySqlitePreviewAutoCleanNames: (request) =>
+    ipcRenderer.invoke('entitySqlite:previewAutoCleanNames', request),
+  entitySqliteApplyAutoCleanPreview: (request) =>
+    ipcRenderer.invoke('entitySqlite:applyAutoCleanPreview', request),
   entitySqliteApplyConcordance: (request) =>
     ipcRenderer.invoke('entitySqlite:applyConcordance', request),
   entitySqliteRejectConcordance: (request) =>

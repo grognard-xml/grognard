@@ -18,6 +18,21 @@ export type SqliteEntityKind = 'person' | 'place' | 'work' | 'office' | 'org' | 
 export type SqliteValueOrigin = 'user' | 'authority' | 'xml';
 export type SqliteValueStatus = 'active' | 'rejected' | 'withdrawn';
 
+/** One row Auto-clean would change. The preview lists these and does not write. */
+export type AutoCleanPreviewAction =
+  'promoteRomanization' | 'dropDuplicate' | 'dropNan' | 'dropInvalidFamilyGiven' | 'dropUntyped';
+
+export interface AutoCleanPreviewItem {
+  action: AutoCleanPreviewAction;
+  entityId: string;
+  text: string;
+  /**
+   * The `entity_names` row this changes. Null only for a person whose stored
+   * family and given names are `n` + `an` with no name row to drop.
+   */
+  rowId: number | null;
+}
+
 export interface SqliteEntity {
   id: string;
   kind: SqliteEntityKind;
@@ -1072,6 +1087,39 @@ function normalizePersonNameType(
 function languageForRomanization(language: string | null | undefined): string {
   if (isLatnLang(language)) return String(language).trim();
   return latnLangFor(language);
+}
+
+/** Same filter as the Latn UPDATE in {@link EntitySqliteRepository.autoCleanNames}. */
+function isPromotableLatinName(row: {
+  isPrimary: number;
+  language: string | null;
+  nameType: string | null;
+}): boolean {
+  if (row.isPrimary !== 0) return false;
+  if (!row.language || !/-Latn/i.test(row.language)) return false;
+  const nameType = row.nameType;
+  return (
+    nameType == null ||
+    nameType.trim() === '' ||
+    nameType === 'translation' ||
+    nameType === 'variant'
+  );
+}
+
+/** A family-name row `n` or a given-name row `an` on a person whose scalars are that pair. */
+function isInvalidFamilyGivenRow(row: {
+  text: string;
+  nameType: string | null;
+  nameRole: string | null;
+}): boolean {
+  const text = row.text.trim();
+  const type = row.nameType ?? '';
+  const role = row.nameRole ?? '';
+  const family =
+    type === 'family' || type === 'familyName' || role === 'family' || role === 'familyName';
+  const given =
+    type === 'given' || type === 'givenName' || role === 'given' || role === 'givenName';
+  return (family && text === 'n') || (given && text === 'an');
 }
 
 /** SQL expression for `column` with invisible characters removed, so names saved before they were stripped on write still match. */
@@ -3523,9 +3571,13 @@ export class EntitySqliteRepository {
   }
 
   /**
-   * Change the text of one active dynasty, origin, or office. Origin and
-   * source stay as they were. The row's links (an office or dynasty entity,
-   * and its reference) named the old text, so they are cleared.
+   * Change the text of one active dynasty, origin, or office. The text is now
+   * the user's, so the row becomes `origin = 'user'`, as accepting it in the
+   * sidebar does: unlinking the authority no longer deletes it, and a later
+   * import adds the authority's text beside it rather than replacing it.
+   * Source stays as a record of where the row came from. The row's links (an
+   * office or dynasty entity, and its reference) named the old text, so they
+   * are cleared.
    */
   async renamePersonLabel(
     entityId: string,
@@ -3556,7 +3608,9 @@ export class EntitySqliteRepository {
       if (duplicate) return 'duplicate';
       const cleared = columns.links.map((column) => `, ${column} = NULL`).join('');
       await this.activeBackend.run(
-        `UPDATE ${parsed.table} SET ${columns.label} = ?, updated_at = ?${cleared} WHERE id = ?`,
+        `UPDATE ${parsed.table}
+            SET ${columns.label} = ?, origin = 'user', updated_at = ?${cleared}
+          WHERE id = ?`,
         [label, now, parsed.rowId],
       );
       await this.bumpEntity(entityId, now);
@@ -4436,6 +4490,183 @@ export class EntitySqliteRepository {
         removedUntyped,
         promotedRomanizations,
       };
+    });
+  }
+
+  /**
+   * The same rows {@link autoCleanNames} would change, without updating or deleting.
+   * Order matches the writer: promote Latin-script names, then drop duplicates,
+   * `nan`, the invalid `n` + `an` pair, then leftover untyped names. A row is
+   * listed once, as the change that actually removes or retypes it.
+   */
+  async previewAutoCleanNames(): Promise<AutoCleanPreviewItem[]> {
+    const rows = (await this.activeBackend.all(
+      `SELECT id, entity_id AS entityId, text, name_type AS nameType,
+              name_role AS nameRole, language, is_primary AS isPrimary
+         FROM entity_names
+        WHERE status = 'active'`,
+    )) as {
+      id: number;
+      entityId: string;
+      text: string;
+      nameType: string | null;
+      nameRole: string | null;
+      language: string | null;
+      isPrimary: number;
+    }[];
+
+    const promoted = new Set(rows.filter((row) => isPromotableLatinName(row)).map((row) => row.id));
+    const effective = rows.map((row) =>
+      promoted.has(row.id) ? { ...row, nameType: 'romanization' } : row,
+    );
+
+    const dropped = new Set<number>();
+    const items: AutoCleanPreviewItem[] = [];
+
+    const groups = new Map<string, typeof effective>();
+    for (const row of effective) {
+      const key = `${row.entityId}\0${row.text}\0${row.nameType ?? ''}`;
+      const group = groups.get(key);
+      if (group) group.push(row);
+      else groups.set(key, [row]);
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      group.sort((a, b) => {
+        if (a.isPrimary !== b.isPrimary) return b.isPrimary - a.isPrimary;
+        const untyped = (nameType: string | null) =>
+          nameType == null || nameType.trim() === '' ? 1 : 0;
+        const byType = untyped(a.nameType) - untyped(b.nameType);
+        if (byType !== 0) return byType;
+        return a.id - b.id;
+      });
+      for (const extra of group.slice(1)) {
+        dropped.add(extra.id);
+        items.push({
+          action: 'dropDuplicate',
+          entityId: extra.entityId,
+          text: extra.text,
+          rowId: extra.id,
+        });
+      }
+    }
+
+    for (const row of rows) {
+      if (dropped.has(row.id)) continue;
+      if (row.text.trim() !== 'nan') continue;
+      dropped.add(row.id);
+      items.push({ action: 'dropNan', entityId: row.entityId, text: row.text, rowId: row.id });
+    }
+
+    const brokenPeople = (await this.activeBackend.all(
+      `SELECT entity_id AS entityId FROM people
+        WHERE TRIM(family_name) = 'n' AND TRIM(given_name) = 'an'`,
+    )) as { entityId: string }[];
+    const brokenIds = new Set(brokenPeople.map((row) => row.entityId));
+    const invalidListed = new Set<string>();
+    for (const row of rows) {
+      if (!brokenIds.has(row.entityId) || dropped.has(row.id)) continue;
+      if (!isInvalidFamilyGivenRow(row)) continue;
+      dropped.add(row.id);
+      invalidListed.add(row.entityId);
+      items.push({
+        action: 'dropInvalidFamilyGiven',
+        entityId: row.entityId,
+        text: row.text,
+        rowId: row.id,
+      });
+    }
+    for (const entityId of brokenIds) {
+      if (invalidListed.has(entityId)) continue;
+      items.push({ action: 'dropInvalidFamilyGiven', entityId, text: 'n an', rowId: null });
+    }
+
+    for (const row of effective) {
+      if (dropped.has(row.id) || row.isPrimary !== 0) continue;
+      if (row.nameType != null && row.nameType.trim() !== '') continue;
+      items.push({ action: 'dropUntyped', entityId: row.entityId, text: row.text, rowId: row.id });
+    }
+
+    const promotions: AutoCleanPreviewItem[] = [];
+    for (const row of rows) {
+      if (!promoted.has(row.id) || dropped.has(row.id)) continue;
+      promotions.push({
+        action: 'promoteRomanization',
+        entityId: row.entityId,
+        text: row.text,
+        rowId: row.id,
+      });
+    }
+    return [...promotions, ...items];
+  }
+
+  /**
+   * Write the Auto-clean rows the user kept from {@link previewAutoCleanNames},
+   * and nothing else. Each change is the one {@link autoCleanNames} makes: a
+   * user's row is deleted, an imported row is rejected (a duplicate withdrawn)
+   * with a tombstone. A row that changed since the preview (no longer active,
+   * or moved to another record) is skipped. Returns how many rows were written.
+   */
+  async applyAutoCleanPreview(
+    items: readonly AutoCleanPreviewItem[],
+    now = nowIso(),
+  ): Promise<number> {
+    const reasons: Record<Exclude<AutoCleanPreviewAction, 'promoteRomanization'>, string> = {
+      dropDuplicate: 'auto-clean-duplicate',
+      dropNan: 'auto-clean-nan',
+      dropInvalidFamilyGiven: 'auto-clean-invalid-family-given',
+      dropUntyped: 'auto-clean-untyped',
+    };
+    return this.transaction(async () => {
+      const touched = new Set<string>();
+      const invalidPairs = new Set<string>();
+      let written = 0;
+      for (const item of items) {
+        if (item.action === 'dropInvalidFamilyGiven') invalidPairs.add(item.entityId);
+        if (item.rowId == null) continue;
+        const row = (await this.activeBackend.get(
+          `SELECT entity_id AS entityId, origin, status FROM entity_names WHERE id = ?`,
+          [item.rowId],
+        )) as { entityId: string; origin: SqliteValueOrigin; status: string } | undefined;
+        if (!row || row.entityId !== item.entityId || row.status !== 'active') continue;
+        if (item.action === 'promoteRomanization') {
+          await this.activeBackend.run(
+            `UPDATE entity_names SET name_type = 'romanization', updated_at = ? WHERE id = ?`,
+            [now, item.rowId],
+          );
+        } else if (row.origin === 'user') {
+          await this.activeBackend.run('DELETE FROM entity_names WHERE id = ?', [item.rowId]);
+        } else {
+          const status = item.action === 'dropDuplicate' ? 'withdrawn' : 'rejected';
+          await this.activeBackend.run(
+            `UPDATE entity_names SET status = ?, updated_at = ? WHERE id = ?`,
+            [status, now, item.rowId],
+          );
+          await this.activeBackend.run(
+            `INSERT OR IGNORE INTO entity_tombstones
+                 (entity_id, table_name, row_id, reason, created_at)
+               VALUES (?, 'entity_names', ?, ?, ?)`,
+            [item.entityId, item.rowId, reasons[item.action], now],
+          );
+        }
+        written += 1;
+        touched.add(item.entityId);
+      }
+      // The stored family and given names are `n` + `an` too; clear them with the rows.
+      for (const entityId of invalidPairs) {
+        const person = (await this.activeBackend.get(
+          `SELECT family_name AS familyName, given_name AS givenName
+             FROM people WHERE entity_id = ?`,
+          [entityId],
+        )) as { familyName: string | null; givenName: string | null } | undefined;
+        if (person?.familyName?.trim() !== 'n' || person.givenName?.trim() !== 'an') continue;
+        await this.syncPersonNameScalarsAfterTypeChange(entityId, 'n', 'family', null, now);
+        await this.syncPersonNameScalarsAfterTypeChange(entityId, 'an', 'given', null, now);
+        if (!touched.has(entityId)) written += 1;
+        touched.add(entityId);
+      }
+      for (const entityId of touched) await this.bumpEntity(entityId, now);
+      return written;
     });
   }
 

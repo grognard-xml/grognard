@@ -32,7 +32,10 @@ import { foldForSearch } from '../../../../../packages/cwrc-leafwriter/src/utili
 import type { EntityKind } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/entities';
 import { readPersistedAuthoritySettings } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/authoritySettings';
 import type { EntitySummary } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/entityOps';
-import type { EntityStore } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/entityStore';
+import type {
+  AutoCleanPreviewItem,
+  EntityStore,
+} from '../../../../../packages/cwrc-leafwriter/src/autoTagging/entityStore';
 import {
   LIST_COLUMN_ORDER,
   MIN_CENTER_PANE_WIDTH,
@@ -67,7 +70,7 @@ import { getActiveProjectBundle } from '../activeProjectBundle';
 import { readTranslationSettings } from '../translationSettings';
 import {
   applyHygieneFinding,
-  autoCleanEntities,
+  previewAutoCleanFindings,
   authorityPeerToCompareCard,
   entityToCompareCard,
   harvestProposalToCompareCard,
@@ -88,8 +91,13 @@ import {
   type HygienePeer,
 } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/hygiene';
 import { extractRegisteredEntityData } from '../../../../../packages/cwrc-leafwriter/src/plugins/entityDataExtractors';
-import { backfillEntitiesSqlite } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/sqliteAuthorityBackfill';
-import { refreshCbdbConcordanceSqlite } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/cbdbConcordance';
+import {
+  applyBackfillOperations,
+  backfillEntitiesSqlite,
+  describeBackfillOperations,
+  selectBackfillOperations,
+  type BackfillOperation,
+} from '../../../../../packages/cwrc-leafwriter/src/autoTagging/sqliteAuthorityBackfill';
 import { AUTHORITY_PACKS } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/packPaths';
 import { packRowsByIdsReader } from '../../../../../packages/cwrc-leafwriter/src/services/authority-pack-lookup';
 import { entitySummaryFromSqlite } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/sqliteSummary';
@@ -103,6 +111,15 @@ import { EntityCompareCard } from './EntityCompareCard';
 import { EntityEditCard } from './EntityEditCard';
 import { EntityOccurrencePanel } from './EntityOccurrencePanel';
 import { EntityReadingCard } from './EntityReadingCard';
+import { CurationPreviewDialog, type CurationPreviewLine } from './CurationPreviewDialog';
+import {
+  joinReadingValues,
+  readingDateFormatFor,
+  readingStoredDate,
+  type ReadingDateFormat,
+} from './readingCard';
+import type { ReviewAction } from './EntityReviewSection';
+import type { ReviewRow } from './reviewRows';
 import { applyFieldUndo, type FieldUndo } from './entityFieldWriters';
 import { isImeKeyboardEvent } from '../tagging/ime';
 import { EntityNoteEditor } from './EntityNoteEditor';
@@ -506,6 +523,23 @@ const DatabaseEntityList = memo(function DatabaseEntityList({
   );
 });
 
+const NO_PREVIEW_LINES: CurationPreviewLine[] = [];
+
+/** A Backfill date in the interface's date format: one year, or a span. */
+function previewYears(
+  years: { start: number | null; end: number | null },
+  format: ReadingDateFormat,
+): string {
+  const one = (year: number | null) =>
+    year == null ? '' : readingStoredDate(year, String(year), null, 'b', format);
+  if (years.start != null && years.end != null && years.start !== years.end) {
+    return `${one(years.start)}${format.cjk ? (format.settings.rangeSeparator ?? '～') : '–'}${one(
+      years.end,
+    )}`;
+  }
+  return one(years.start ?? years.end);
+}
+
 const KIND_LABEL: Record<EntityKind, string> = {
   person: 'Person',
   place: 'Place',
@@ -847,7 +881,6 @@ export const DatabaseWindow = () => {
   );
   const [entities, setEntities] = useState<EntitySummary[]>([]);
   const [activeStore, setActiveStore] = useState<EntityStore | null>(null);
-  const [projectStore, setProjectStore] = useState<EntityStore | null>(null);
   const [applyBusy, setApplyBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -912,6 +945,17 @@ export const DatabaseWindow = () => {
   const [mainPane, setMainPane] = useState<MainPane>('detail');
   const [geoMapPin, setGeoMapPin] = useState<MapPin | null>(null);
   const [findings, setFindings] = useState<HygieneFinding[]>([]);
+  const [curationPreview, setCurationPreview] = useState<
+    | { kind: 'backfill'; lines: CurationPreviewLine[]; operations: BackfillOperation[] }
+    | {
+        kind: 'autoClean';
+        lines: CurationPreviewLine[];
+        findings: HygieneFinding[];
+        rows: AutoCleanPreviewItem[];
+      }
+    | null
+  >(null);
+  const [previewExcluded, setPreviewExcluded] = useState<ReadonlySet<string>>(() => new Set());
   const [findingIndex, setFindingIndex] = useState(0);
   const [projectLang, setProjectLang] = useState<string | null>(null);
   const [translationLanguages, setTranslationLanguages] = useState<string[]>([]);
@@ -963,7 +1007,6 @@ export const DatabaseWindow = () => {
       if (controller.signal.aborted) return;
       setEntities(result.entities);
       setActiveStore(result.activeStore);
-      setProjectStore(result.projectStore);
       setLoadError(result.error);
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -1112,6 +1155,50 @@ export const DatabaseWindow = () => {
       );
     },
     [activeStore, entityById],
+  );
+
+  const [reviewBusy, setReviewBusy] = useState(false);
+
+  /**
+   * Accept, reject, or restore one imported value on the selected record,
+   * with the same store calls as the sidebar's database panel, then refresh
+   * that one row.
+   */
+  const reviewValue = useCallback(
+    (action: ReviewAction, row: ReviewRow) => {
+      const entityId = selectedId;
+      if (!activeStore || !entityId || reviewBusy) return;
+      const store = activeStore;
+      setReviewBusy(true);
+      setSaveStatus('saving');
+      setSaveMessage(null);
+      void (async () => {
+        try {
+          for (const key of row.keys) {
+            if (action === 'reject') await store.sqliteRejectAssertion(entityId, key);
+            else if (action === 'restore') await store.sqliteRestoreAssertion(entityId, key);
+            else if (row.acceptMode === 'date')
+              await store.sqliteAcceptDateAssertion(entityId, key);
+            else if (row.acceptMode === 'geo') await store.sqliteAcceptGeoAssertion(entityId, key);
+            else if (row.acceptMode === 'description')
+              await store.sqliteAcceptDescriptionAssertion(entityId, key);
+            else if (row.acceptMode === 'adminLevel')
+              await store.sqliteAcceptAdminLevelAssertion(entityId, key);
+            else await store.sqliteValidateAssertion(entityId, key);
+            // A date, coordinate, description, or level replaces the shown value: accept one.
+            if (action === 'accept' && row.acceptMode !== 'assertion') break;
+          }
+          await refreshEntityRow(entityId);
+          setSaveStatus('saved');
+        } catch (error) {
+          setSaveStatus('error');
+          setSaveMessage(error instanceof Error ? error.message : String(error));
+        } finally {
+          setReviewBusy(false);
+        }
+      })();
+    },
+    [activeStore, refreshEntityRow, reviewBusy, selectedId],
   );
 
   const reportSaveStatus = useCallback(
@@ -1705,46 +1792,55 @@ export const DatabaseWindow = () => {
     }
   }, [notifyViaSnackbar, t]);
 
+  /** A record's name for a preview line, from the id map (never a scan of the whole list). */
+  const entityLabel = useCallback(
+    (entityId: string) => entityById.get(entityId)?.names[0] ?? entityId,
+    [entityById],
+  );
+  const entityLang = useCallback(
+    (entityId: string) =>
+      entityById.get(entityId)?.nameEntries.find((entry) => entry.type === 'primary')?.lang ?? null,
+    [entityById],
+  );
+
+  const openCurationPreview = useCallback((preview: NonNullable<typeof curationPreview>) => {
+    setPreviewExcluded(new Set());
+    setCurationPreview(preview);
+  }, []);
+
+  const togglePreviewLine = useCallback((id: string) => {
+    setPreviewExcluded((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }, []);
+
   const runBackfill = useCallback(async () => {
-    if (!activeStore || jobRunning) return;
-    const scopedIds = selectedIds.length > 0 ? selectedIds : undefined;
+    if (!activeStore || jobRunning || selectedIds.length === 0) return;
     const controller = beginJob(
-      scopedIds
-        ? t('LWC.desktop.database_window.job_backfilling_selected', { count: scopedIds.length })
-        : t('LWC.desktop.database_window.job_backfilling_all'),
+      t('LWC.desktop.database_window.job_backfilling_selected', { count: selectedIds.length }),
     );
     try {
       const readPack = window.electronAPI?.authorityPackRead;
       if (!readPack) throw new Error(t('LWC.desktop.database_window.authority_packs_unavailable'));
-      updateJob({
-        detail: scopedIds
-          ? t('LWC.desktop.database_window.job_reading_entity')
-          : t('LWC.desktop.database_window.job_concordance'),
-      });
+      updateJob({ detail: t('LWC.desktop.database_window.job_reading_entity') });
       await yieldToUi();
-      // Concordance is a whole-database apply — skip for selected-entity refresh.
-      if (!scopedIds && projectStore && databaseView !== 'central') {
-        try {
-          await refreshCbdbConcordanceSqlite(projectStore, readPack);
-        } catch {
-          // non-fatal
-        }
-      }
       if (controller.signal.aborted) return;
       updateJob({ detail: t('LWC.desktop.database_window.job_reading_packs') });
-      const lookupPackRowsByIds = packRowsByIdsReader();
       const result = await backfillEntitiesSqlite(activeStore, {
-        entityIds: scopedIds,
+        entityIds: selectedIds,
         // Person enrichment uses id lookup in main (full CBDB pack hangs the UI).
         // Keep readPackFile for smaller office-name attach scans when needed.
         readPackFile: readPack,
-        lookupPackRowsByIds,
+        lookupPackRowsByIds: packRowsByIdsReader(),
         projectLang,
         desktopLanguage: i18n.language,
         translationLanguages,
         signal: controller.signal,
         expandWikidataWorks: false,
         lookupAuthorityRef: window.electronAPI?.authorityRefLookup,
+        collect: true,
         yieldFn: yieldToUi,
         onProgress: (progress) => {
           updateJob({
@@ -1755,22 +1851,29 @@ export const DatabaseWindow = () => {
         },
       });
       if (controller.signal.aborted) return;
-      if (!scopedIds && projectStore && databaseView !== 'central') {
-        try {
-          updateJob({ detail: t('LWC.desktop.database_window.job_reapplying_concordance') });
-          await refreshCbdbConcordanceSqlite(projectStore, readPack);
-        } catch {
-          // non-fatal
-        }
-      }
-      notifyViaSnackbar({
-        message: t('LWC.desktop.database_window.backfill_result', {
-          names: result.namesAdded,
-          entities: result.entitiesUpdated,
-        }),
-        options: { variant: 'success' },
+      const operations = result.operations ?? [];
+      const dateFormat = readingDateFormatFor(i18n.resolvedLanguage ?? i18n.language);
+      const lines = describeBackfillOperations(operations).map((line): CurationPreviewLine => {
+        const source = line.source
+          ? t('LWC.desktop.database_window.preview_source_suffix', { source: line.source })
+          : '';
+        const value = line.years
+          ? previewYears(line.years, dateFormat)
+          : line.relatedIds
+            ? joinReadingValues(line.relatedIds.map(entityLabel))
+            : line.value;
+        return {
+          id: line.id,
+          lang: entityLang(line.entityId),
+          text: t('LWC.desktop.database_window.preview_line', {
+            entity: line.field === 'create' ? line.value : entityLabel(line.entityId),
+            field: t(`LWC.desktop.database_window.preview_field_${line.field}`),
+            value,
+            source,
+          }),
+        };
       });
-      await reload();
+      openCurationPreview({ kind: 'backfill', lines, operations });
     } catch (error) {
       if (!controller.signal.aborted) {
         notifyViaSnackbar({
@@ -1784,14 +1887,15 @@ export const DatabaseWindow = () => {
   }, [
     activeStore,
     beginJob,
-    databaseView,
     endJob,
+    entityLabel,
+    entityLang,
     i18n.language,
+    i18n.resolvedLanguage,
     jobRunning,
     notifyViaSnackbar,
+    openCurationPreview,
     projectLang,
-    projectStore,
-    reload,
     selectedIds,
     t,
     translationLanguages,
@@ -1802,30 +1906,60 @@ export const DatabaseWindow = () => {
     if (!activeStore || jobRunning) return;
     const controller = beginJob(t('LWC.desktop.database_window.job_auto_cleaning'));
     try {
-      const report = await autoCleanEntities(activeStore, entities, projectLang, {
-        signal: controller.signal,
-        onProgress: (done, total, detail) => {
-          updateJob({ done, total: Math.max(total, 1), detail });
-        },
-      });
+      updateJob({ detail: t('LWC.desktop.database_window.job_reading_entity') });
+      await yieldToUi();
       if (controller.signal.aborted) return;
-      const total =
-        report.strippedFamilyPrefixed +
-        report.parsedFamilyGiven +
-        report.dedupedNames +
-        report.removedNan +
-        report.removedInvalidFamilyGiven +
-        report.removedUntyped +
-        report.promotedRomanizations +
-        report.fixedRomanization;
-      notifyViaSnackbar({
-        message:
-          total === 0
-            ? t('LWC.desktop.database_window.auto_clean_nothing')
-            : t('LWC.desktop.database_window.auto_clean_result', report),
-        options: { variant: 'success' },
+      const findings = previewAutoCleanFindings(entities, projectLang);
+      const rows = await activeStore.sqlitePreviewAutoCleanNames();
+      if (controller.signal.aborted) return;
+      const W = 'LWC.desktop.database_window';
+      const findingLines = findings.map((finding, index): CurationPreviewLine => {
+        const entity = entityLabel(finding.entityId);
+        const proposal = finding.proposal;
+        let text = finding.evidence;
+        if (proposal.action === 'stripAltName') {
+          text = t(`${W}.preview_strip_family`, {
+            entity,
+            type: t(`LWC.desktop.sidebar.database.name_types.${proposal.nameType}`),
+            from: proposal.fromText,
+            to: proposal.toText,
+          });
+        } else if (proposal.action === 'setFamilyGiven') {
+          text = t(`${W}.preview_family_given`, {
+            entity,
+            family: proposal.familyName,
+            given: proposal.givenName,
+          });
+        } else if (proposal.action === 'setRomanized') {
+          text = t(`${W}.preview_join_romanization`, {
+            entity,
+            from: entityById.get(finding.entityId)?.romanized ?? '',
+            to: proposal.text,
+          });
+        }
+        return { id: `finding:${index}`, text, lang: entityLang(finding.entityId) };
       });
-      await reload();
+      const rowKey: Record<AutoCleanPreviewItem['action'], string> = {
+        promoteRomanization: 'preview_promote',
+        dropDuplicate: 'preview_drop_duplicate',
+        dropNan: 'preview_drop_nan',
+        dropInvalidFamilyGiven: 'preview_drop_invalid',
+        dropUntyped: 'preview_drop_untyped',
+      };
+      const rowLines = rows.map((row, index): CurationPreviewLine => ({
+        id: `row:${index}`,
+        lang: entityLang(row.entityId),
+        text: t(`${W}.${rowKey[row.action]}`, {
+          entity: entityLabel(row.entityId),
+          text: row.text,
+        }),
+      }));
+      openCurationPreview({
+        kind: 'autoClean',
+        lines: [...findingLines, ...rowLines],
+        findings,
+        rows,
+      });
     } catch (error) {
       if (!controller.signal.aborted) {
         notifyViaSnackbar({
@@ -1841,13 +1975,90 @@ export const DatabaseWindow = () => {
     beginJob,
     endJob,
     entities,
+    entityById,
+    entityLabel,
+    entityLang,
     jobRunning,
     notifyViaSnackbar,
+    openCurationPreview,
     projectLang,
-    reload,
     t,
     updateJob,
   ]);
+
+  /** Write the ticked lines of the open preview, exactly as listed, then reload. */
+  const applyCurationPreview = useCallback(async () => {
+    if (!activeStore || !curationPreview || jobRunning) return;
+    const preview = curationPreview;
+    const excluded = previewExcluded;
+    if (preview.lines.length - excluded.size <= 0) return;
+    const controller = beginJob(
+      preview.kind === 'backfill'
+        ? t('LWC.desktop.database_window.job_backfilling_selected', { count: selectedIds.length })
+        : t('LWC.desktop.database_window.job_auto_cleaning'),
+    );
+    try {
+      let written = 0;
+      if (preview.kind === 'backfill') {
+        await applyBackfillOperations(
+          activeStore,
+          selectBackfillOperations(preview.operations, excluded),
+        );
+        written = preview.lines.length - excluded.size;
+      } else {
+        const findings = preview.findings.filter((_, index) => !excluded.has(`finding:${index}`));
+        for (const [index, finding] of findings.entries()) {
+          if (controller.signal.aborted) break;
+          updateJob({ done: index, total: findings.length + 1 });
+          try {
+            await applyHygieneFinding(activeStore, finding);
+            written += 1;
+          } catch {
+            // One finding that no longer applies does not stop the rest.
+          }
+        }
+        const rows = preview.rows.filter((_, index) => !excluded.has(`row:${index}`));
+        if (rows.length > 0 && !controller.signal.aborted) {
+          written += await activeStore.sqliteApplyAutoCleanPreview(rows);
+        }
+      }
+      notifyViaSnackbar({
+        message: t('LWC.desktop.database_window.preview_applied', { count: written }),
+        options: { variant: 'success' },
+      });
+      setCurationPreview(null);
+      await reload();
+    } catch (error) {
+      notifyViaSnackbar({
+        message: error instanceof Error ? error.message : String(error),
+        options: { variant: 'error' },
+      });
+    } finally {
+      endJob();
+    }
+  }, [
+    activeStore,
+    beginJob,
+    curationPreview,
+    endJob,
+    jobRunning,
+    notifyViaSnackbar,
+    previewExcluded,
+    reload,
+    selectedIds.length,
+    t,
+    updateJob,
+  ]);
+
+  const togglePreviewAll = useCallback(() => {
+    setPreviewExcluded((previous) =>
+      previous.size > 0 || !curationPreview
+        ? new Set()
+        : new Set(curationPreview.lines.map((line) => line.id)),
+    );
+  }, [curationPreview]);
+
+  const closeCurationPreview = useCallback(() => setCurationPreview(null), []);
 
   const selectEntity = useCallback(
     (id: string, event?: React.MouseEvent) => {
@@ -2474,7 +2685,12 @@ export const DatabaseWindow = () => {
                   onUndoable={rememberUndo}
                 />
               ) : (
-                <EntityReadingCard entity={selectedEntity} onOpenMap={openSelectedOnMap} />
+                <EntityReadingCard
+                  entity={selectedEntity}
+                  onOpenMap={openSelectedOnMap}
+                  onReview={activeStore ? reviewValue : undefined}
+                  reviewBusy={reviewBusy}
+                />
               )}
             </>
           )}
@@ -2553,6 +2769,21 @@ export const DatabaseWindow = () => {
           )}
         </Box>
       </Box>
+      <CurationPreviewDialog
+        open={curationPreview != null}
+        title={
+          curationPreview?.kind === 'autoClean'
+            ? t('LWC.desktop.database_window.preview_auto_clean_title')
+            : t('LWC.desktop.database_window.preview_backfill_title')
+        }
+        lines={curationPreview?.lines ?? NO_PREVIEW_LINES}
+        excluded={previewExcluded}
+        busy={jobRunning}
+        onToggle={togglePreviewLine}
+        onToggleAll={togglePreviewAll}
+        onApply={() => void applyCurationPreview()}
+        onClose={closeCurationPreview}
+      />
       <PlaceComparisonMap
         open={geoMapPin != null}
         pins={geoMapPin ? [geoMapPin] : []}

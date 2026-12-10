@@ -1,0 +1,157 @@
+import type {
+  EntityAssertionSummary,
+  EntitySummary,
+} from '../../../../../packages/cwrc-leafwriter/src/autoTagging/entityOps';
+
+/**
+ * Values an authority import wrote, one datum at a time, for the reading
+ * card's review section. The sidebar's database panel offers the same
+ * accept / reject / restore on each value; both call the same store methods.
+ */
+
+export type ReviewField =
+  | 'name'
+  | 'birth'
+  | 'death'
+  | 'dates'
+  | 'description'
+  | 'dynasty'
+  | 'origin'
+  | 'office'
+  | 'title'
+  | 'author'
+  | 'coordinates'
+  | 'level'
+  | 'authority';
+
+/**
+ * Which store method accepts the value. Dates, coordinates, descriptions, and
+ * administrative levels replace the shown value when accepted; the rest only
+ * become the user's.
+ */
+export type ReviewAcceptMode = 'assertion' | 'date' | 'geo' | 'description' | 'adminLevel';
+
+export interface ReviewRow {
+  /** Stable React key: field, value, and status. */
+  id: string;
+  field: ReviewField;
+  value: string;
+  /** For an authority id, its type (`cbdb`, `wikidata`); null otherwise. */
+  authorityType: string | null;
+  precision: string | null;
+  /** Authority names without their ids (`cbdb`, not `cbdb:1234`). */
+  sources: string[];
+  /** Every stored row with this value; accept and reject act on all of them. */
+  keys: string[];
+  acceptMode: ReviewAcceptMode;
+}
+
+export interface ReviewGroups {
+  pending: ReviewRow[];
+  rejected: ReviewRow[];
+}
+
+const FIELDS_BY_KIND: Record<EntitySummary['kind'], ReadonlySet<ReviewField>> = {
+  person: new Set([
+    'name',
+    'birth',
+    'death',
+    'description',
+    'dynasty',
+    'origin',
+    'office',
+    'title',
+    'authority',
+  ]),
+  work: new Set(['name', 'dates', 'description', 'author', 'authority']),
+  office: new Set(['name', 'dates', 'description', 'authority']),
+  place: new Set(['name', 'description', 'coordinates', 'level', 'authority']),
+  org: new Set(['name', 'description', 'authority']),
+  thing: new Set(['name', 'description', 'authority']),
+};
+
+const tableOf = (key: string): string => key.split(':')[0] ?? '';
+
+/** The field an assertion belongs to, or null for one the card does not review. */
+export function reviewFieldOf(assertion: EntityAssertionSummary): ReviewField | null {
+  const table = tableOf(assertion.key);
+  if (table === 'entity_names' || table === 'entity_translations') return 'name';
+  if (assertion.element === 'birth') return 'birth';
+  if (assertion.element === 'death') return 'death';
+  if (assertion.element === 'idno') return 'authority';
+  if (assertion.element === 'geo') return 'coordinates';
+  if (assertion.element === 'nationality') return 'dynasty';
+  if (assertion.element === 'affiliation') return 'office';
+  if (assertion.element === 'nobleTitle') return 'title';
+  if (assertion.element === 'author') return 'author';
+  if (table === 'person_origins') return 'origin';
+  if (assertion.element === 'note') {
+    if (assertion.noteType === 'dates') return 'dates';
+    if (assertion.noteType === 'description') return 'description';
+    if (assertion.noteType === 'adminLevel') return 'level';
+  }
+  return null;
+}
+
+const ACCEPT_MODE: Partial<Record<ReviewField, ReviewAcceptMode>> = {
+  birth: 'date',
+  death: 'date',
+  dates: 'date',
+  coordinates: 'geo',
+  description: 'description',
+  level: 'adminLevel',
+};
+
+/**
+ * Active and rejected values from an authority, grouped by field and value.
+ * A value the user accepted is `origin = 'user'` and leaves the list; XML
+ * values come from the user's own documents and are not listed. Fields that
+ * do not belong to the entity's kind (a birth date on a place) are left out.
+ */
+export function reviewRows(entity: EntitySummary): ReviewGroups {
+  const allowed = FIELDS_BY_KIND[entity.kind] ?? FIELDS_BY_KIND.thing;
+  const groups = new Map<string, ReviewRow & { status: string }>();
+  for (const assertion of entity.assertions) {
+    if (assertion.origin !== 'authority') continue;
+    if (assertion.status !== 'active' && assertion.status !== 'rejected') continue;
+    const field = reviewFieldOf(assertion);
+    if (!field || !allowed.has(field)) continue;
+    const value = assertion.value.trim();
+    if (!value) continue;
+    const authorityType = field === 'authority' ? (assertion.ref?.trim() ?? null) : null;
+    const precision = assertion.precision?.trim() || null;
+    const id = [assertion.status, field, authorityType ?? '', precision ?? '', value].join('\0');
+    const source = assertion.source?.split(':')[0]?.trim() || authorityType;
+    const group = groups.get(id);
+    if (group) {
+      group.keys.push(assertion.key);
+      if (source && !group.sources.includes(source)) group.sources.push(source);
+      continue;
+    }
+    groups.set(id, {
+      id,
+      field,
+      value,
+      authorityType,
+      precision,
+      sources: source ? [source] : [],
+      keys: [assertion.key],
+      acceptMode: ACCEPT_MODE[field] ?? 'assertion',
+      status: assertion.status,
+    });
+  }
+  const pending: ReviewRow[] = [];
+  const rejected: ReviewRow[] = [];
+  for (const { status, ...row } of groups.values()) {
+    (status === 'active' ? pending : rejected).push(row);
+  }
+  return { pending, rejected };
+}
+
+/** The year at the start of a stored date (`-0551`, `0276-05-01`), or null for free text. */
+export function reviewYear(value: string): number | null {
+  const match = /^(-?\d{1,6})(?:-\d{2}){0,2}$/.exec(value.trim());
+  if (!match) return null;
+  const year = Number.parseInt(match[1]!, 10);
+  return Number.isFinite(year) ? year : null;
+}

@@ -329,3 +329,25 @@ export const readingDescription = (entity: EntitySummary): string | null => {
   const text = entity.description?.trim();
   return text ? text : null;
 };
+
+/**
+ * One stored date for the review list: the year in the interface language's
+ * format with its qualifier (`ca. 276`, 約276年, 前551年). Free text that is not
+ * a year is shown as stored.
+ */
+export const readingStoredDate = (
+  year: number | null,
+  raw: string,
+  precision: string | null,
+  base: PrecisionBase,
+  { settings, cjk }: ReadingDateFormat,
+): string => {
+  if (year == null) return raw;
+  if (cjk) {
+    const mark = precision ? localizePrecision(precision, base, settings).replace(/\s+/g, '') : '';
+    return `${mark}${formatCjkYear(year, settings)}${settings.yearSuffix ?? '年'}`;
+  }
+  const mark = precision ? localizePrecision(precision, base, settings).trim() : '';
+  const text = formatYearValue(year, settings);
+  return mark ? `${mark} ${text}` : text;
+};

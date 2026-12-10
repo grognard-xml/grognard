@@ -681,17 +681,20 @@ export function EntityEditCard({
         ))}
       </EditSection>
 
-      {entity.kind === 'work' ? (
-        <WorkDatesEditor
-          key={workDateKey(entity, resetToken)}
-          entity={entity}
-          onCommit={(next, previous) => run(previous, next, writeWorkDates)}
-        />
-      ) : (
+      {/* Same split as the sidebar: a person has birth and death, a work or an
+          office has dates with a precision, other kinds have no dates. */}
+      {entity.kind === 'person' && (
         <PersonDatesEditor
           key={personDateKey(entity, resetToken)}
           entity={entity}
           onCommit={(next, previous) => run(previous, next, writePersonDates)}
+        />
+      )}
+      {(entity.kind === 'work' || entity.kind === 'office') && (
+        <WorkDatesEditor
+          key={workDateKey(entity, resetToken)}
+          entity={entity}
+          onCommit={(next, previous) => run(previous, next, writeWorkDates)}
         />
       )}
 

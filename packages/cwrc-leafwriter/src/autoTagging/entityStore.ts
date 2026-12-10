@@ -49,6 +49,16 @@ import { SQLITE_SAVE_REQUIRES_IMPORT_FLAG_MESSAGE } from './sqliteRequired';
  * (`.grognard/` decision log, authority cache, etc.). Kept behind a narrow file API
  * so it is testable without Electron.
  */
+/** One `entity_names` row Auto-clean would change; the preview lists these and does not write. */
+export interface AutoCleanPreviewItem {
+  action:
+    'promoteRomanization' | 'dropDuplicate' | 'dropNan' | 'dropInvalidFamilyGiven' | 'dropUntyped';
+  entityId: string;
+  text: string;
+  /** Null only for a person whose stored family and given names are `n` + `an` with no row. */
+  rowId: number | null;
+}
+
 /** A dynasty, place of origin, or office on a person, edited a row at a time. */
 export type PersonLabelKind = 'office' | 'dynasty' | 'origin';
 export type PersonLabelRenameResult = 'renamed' | 'duplicate' | 'unchanged' | 'missing';
@@ -346,6 +356,13 @@ export interface EntityFileApi {
     removedUntyped: number;
     promotedRomanizations: number;
   }>;
+  entitySqlitePreviewAutoCleanNames?: (input: {
+    databasePath: string;
+  }) => Promise<AutoCleanPreviewItem[]>;
+  entitySqliteApplyAutoCleanPreview?: (input: {
+    databasePath: string;
+    items: AutoCleanPreviewItem[];
+  }) => Promise<number>;
   entitySqliteApplyConcordance?: (input: {
     databasePath: string;
     associations: {
@@ -1228,6 +1245,19 @@ export class EntityStore {
     return this.api.entitySqliteAutoCleanNames({ databasePath: this.sqlitePath });
   }
 
+  async sqlitePreviewAutoCleanNames(): Promise<AutoCleanPreviewItem[]> {
+    if (!this.api.entitySqlitePreviewAutoCleanNames)
+      throw new Error('SQLite auto-clean preview is unavailable.');
+    return this.api.entitySqlitePreviewAutoCleanNames({ databasePath: this.sqlitePath });
+  }
+
+  /** Write only the Auto-clean rows the user kept. Returns how many rows were written. */
+  async sqliteApplyAutoCleanPreview(items: AutoCleanPreviewItem[]): Promise<number> {
+    if (!this.api.entitySqliteApplyAutoCleanPreview)
+      throw new Error('SQLite auto-clean is unavailable.');
+    return this.api.entitySqliteApplyAutoCleanPreview({ databasePath: this.sqlitePath, items });
+  }
+
   async sqliteApplyConcordance(
     associations: {
       source: string;
@@ -1934,6 +1964,12 @@ export function desktopEntityFileApi(): EntityFileApi | null {
       : undefined,
     entitySqliteAutoCleanNames: rawApi.entitySqliteAutoCleanNames
       ? (input) => rawApi.entitySqliteAutoCleanNames!(input)
+      : undefined,
+    entitySqlitePreviewAutoCleanNames: rawApi.entitySqlitePreviewAutoCleanNames
+      ? (input) => rawApi.entitySqlitePreviewAutoCleanNames!(input)
+      : undefined,
+    entitySqliteApplyAutoCleanPreview: rawApi.entitySqliteApplyAutoCleanPreview
+      ? (input) => rawApi.entitySqliteApplyAutoCleanPreview!(input)
       : undefined,
     entitySqliteApplyConcordance: rawApi.entitySqliteApplyConcordance
       ? (input) => rawApi.entitySqliteApplyConcordance!(input)

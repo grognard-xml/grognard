@@ -125,6 +125,25 @@ export function scanJoinableRomanizations(
 }
 
 /**
+ * The name fixes Auto-clean would make from the entity list, without writing:
+ * strip 姓 from 字/號/法號, fill 姓/名 on short orphan names, and join
+ * romanization spaces. The dialog words each one from its proposal, so it can
+ * be translated, and Apply passes the kept ones to {@link applyHygieneFinding}.
+ * Database-row changes are a separate read: {@link EntityStore.sqlitePreviewAutoCleanNames}.
+ */
+export function previewAutoCleanFindings(
+  entities: EntitySummary[],
+  projectLang: string | null,
+): HygieneFinding[] {
+  const people = entities.filter((entity) => entity.kind === 'person');
+  return [
+    ...scanFamilyPrefixedAltNames(people),
+    ...scanOrphanShortNameSplits(people, projectLang),
+    ...scanJoinableRomanizations(people, projectLang),
+  ];
+}
+
+/**
  * Apply mechanical cleans and write to SQLite immediately.
  * Call {@link EntityStore.sqliteAutoCleanNames} for dedupe / untyped rows.
  */
