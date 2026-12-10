@@ -1,18 +1,30 @@
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import HubOutlinedIcon from '@mui/icons-material/HubOutlined';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
-import Divider from '@mui/material/Divider';
-import HubOutlinedIcon from '@mui/icons-material/HubOutlined';
+import IconButton from '@mui/material/IconButton';
 import ListItemButton from '@mui/material/ListItemButton';
-import ListItemText from '@mui/material/ListItemText';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
-import Tab from '@mui/material/Tab';
-import Tabs from '@mui/material/Tabs';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, startTransition } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  startTransition,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { List as VirtualList } from 'react-window';
 import type { RowComponentProps } from 'react-window';
@@ -22,11 +34,31 @@ import { readPersistedAuthoritySettings } from '../../../../../packages/cwrc-lea
 import type { EntitySummary } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/entityOps';
 import type { EntityStore } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/entityStore';
 import {
+  LIST_COLUMN_ORDER,
+  MIN_CENTER_PANE_WIDTH,
+  MIN_LEFT_PANE_WIDTH,
+  MIN_RIGHT_PANE_WIDTH,
+  PANE_DIVIDER_WIDTH,
+  fitPaneLayout,
   pickDefaultEntityId,
   readStoredKindFilter,
+  readStoredListColumns,
+  readStoredPaneLayout,
+  toggleListColumn,
   writeLastEntityId,
   writeStoredKindFilter,
+  writeStoredListColumns,
+  writeStoredPaneLayout,
+  type DatabaseListColumnId,
+  type DatabasePaneLayout,
+  type FittedPaneWidths,
 } from '../databaseViewPrefs';
+import {
+  columnCellText,
+  listGridTemplate,
+  sortEntities,
+  type DatabaseListSort,
+} from './databaseListColumns';
 import { getActiveProjectBundle } from '../activeProjectBundle';
 import { readTranslationSettings } from '../translationSettings';
 import {
@@ -64,7 +96,6 @@ import { useActions, useAppState } from '@src/overmind';
 import { BackgroundJobBanner, useBackgroundJob, yieldToUi } from './BackgroundJobBanner';
 import { EntityCompareCard } from './EntityCompareCard';
 import { EntityNoteEditor } from './EntityNoteEditor';
-import { databaseEntityLabel } from './databaseEntityLabel';
 import { loadDatabaseWindowEntities } from './loadEntities';
 
 type DatabaseView = 'project' | 'central';
@@ -79,20 +110,55 @@ const hasCbdbOrDila = (entity: EntitySummary): boolean =>
     return type === 'cbdb' || type === 'dila';
   });
 
-/** Dense two-line entity row height (name + romanization/id). */
-const DATABASE_ENTITY_ROW_HEIGHT = 56;
+/** One text line. The old 56px row only drew a single concatenated label. */
+const DATABASE_ENTITY_ROW_HEIGHT = 32;
+
+const COLUMN_LABEL_KEY: Record<DatabaseListColumnId, string> = {
+  name: 'column_name',
+  romanized: 'column_romanized',
+  dates: 'column_dates',
+  authority: 'column_authority',
+  authors: 'column_authors',
+  adminLevel: 'column_admin_level',
+  subtype: 'column_subtype',
+};
 
 interface DatabaseEntityRowData {
   entities: EntitySummary[];
+  columns: DatabaseListColumnId[];
+  gridTemplate: string;
   selectedIdSet: Set<string>;
   onSelect: (id: string, event: React.MouseEvent) => void;
 }
+
+/**
+ * Shared by every row: one constant object, so the styles are worked out once.
+ * Cells are plain spans styled from here instead of one MUI Typography each.
+ * The per-list grid template goes through `style`, not here.
+ */
+const DATABASE_ENTITY_ROW_SX = {
+  display: 'grid',
+  alignItems: 'center',
+  columnGap: 1,
+  borderBottom: 1,
+  borderColor: 'divider',
+  py: 0,
+  minHeight: DATABASE_ENTITY_ROW_HEIGHT,
+  '& > span': {
+    typography: 'body2',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+} as const;
 
 /** Stable row component for react-window (must not be recreated each render). */
 function DatabaseEntityRow({
   index,
   style,
   entities,
+  columns,
+  gridTemplate,
   selectedIdSet,
   onSelect,
 }: RowComponentProps<DatabaseEntityRowData>) {
@@ -100,21 +166,16 @@ function DatabaseEntityRow({
   if (!entity) return null;
   return (
     <ListItemButton
-      style={style}
+      style={{ ...style, gridTemplateColumns: gridTemplate }}
       dense
+      disableRipple
       selected={selectedIdSet.has(entity.id)}
       onClick={(event) => onSelect(entity.id, event)}
-      sx={{
-        alignItems: 'flex-start',
-        borderBottom: 1,
-        borderColor: 'divider',
-        py: 0.75,
-      }}
+      sx={DATABASE_ENTITY_ROW_SX}
     >
-      <ListItemText
-        primary={databaseEntityLabel(entity)}
-        primaryTypographyProps={{ noWrap: true }}
-      />
+      {columns.map((column) => (
+        <span key={column}>{columnCellText(entity, column) || '—'}</span>
+      ))}
     </ListItemButton>
   );
 }
@@ -129,6 +190,10 @@ const DatabaseEntityList = memo(function DatabaseEntityList({
   filtered,
   selectedIds,
   loading,
+  columns,
+  sort,
+  onToggleColumn,
+  onSort,
   onSelect,
   onSelectAllFiltered,
   onClearSelection,
@@ -137,14 +202,21 @@ const DatabaseEntityList = memo(function DatabaseEntityList({
   filtered: EntitySummary[];
   selectedIds: string[];
   loading: boolean;
+  columns: DatabaseListColumnId[];
+  sort: DatabaseListSort | null;
+  onToggleColumn: (column: DatabaseListColumnId) => void;
+  onSort: (column: DatabaseListColumnId) => void;
   onSelect: (id: string, event: React.MouseEvent) => void;
   onSelectAllFiltered: () => void;
   onClearSelection: () => void;
 }) {
+  const { t } = useTranslation();
+  const [columnMenuAnchor, setColumnMenuAnchor] = useState<HTMLElement | null>(null);
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const gridTemplate = useMemo(() => listGridTemplate(columns), [columns]);
   const rowProps = useMemo(
-    () => ({ entities: filtered, selectedIdSet, onSelect }),
-    [filtered, selectedIdSet, onSelect],
+    () => ({ entities: filtered, columns, gridTemplate, selectedIdSet, onSelect }),
+    [filtered, columns, gridTemplate, selectedIdSet, onSelect],
   );
   const selectedInFilter = useMemo(
     () => filtered.filter((entity) => selectedIdSet.has(entity.id)).length,
@@ -187,7 +259,71 @@ const DatabaseEntityList = memo(function DatabaseEntityList({
         >
           Clear
         </Button>
+        <Button
+          size="small"
+          onClick={(event) => setColumnMenuAnchor(event.currentTarget)}
+          sx={{ minWidth: 0, px: 0.75 }}
+        >
+          {t('LWC.desktop.database_window.columns')}
+        </Button>
+        <Menu
+          anchorEl={columnMenuAnchor}
+          open={Boolean(columnMenuAnchor)}
+          onClose={() => setColumnMenuAnchor(null)}
+        >
+          {LIST_COLUMN_ORDER.map((column) => (
+            <MenuItem
+              key={column}
+              disabled={column === 'name'}
+              onClick={() => onToggleColumn(column)}
+            >
+              <Checkbox
+                size="small"
+                checked={columns.includes(column)}
+                tabIndex={-1}
+                disableRipple
+                sx={{ p: 0.5, mr: 1, pointerEvents: 'none' }}
+              />
+              {t(`LWC.desktop.database_window.${COLUMN_LABEL_KEY[column]}`)}
+            </MenuItem>
+          ))}
+        </Menu>
       </Stack>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: gridTemplate,
+          columnGap: 1,
+          px: 2,
+          py: 0.25,
+          borderBottom: 1,
+          borderColor: 'divider',
+          flexShrink: 0,
+        }}
+      >
+        {columns.map((column) => {
+          const active = sort?.column === column;
+          const mark = !active ? '' : sort.direction === 'asc' ? ' ↑' : ' ↓';
+          return (
+            <Button
+              key={column}
+              size="small"
+              onClick={() => onSort(column)}
+              sx={{
+                minWidth: 0,
+                px: 0,
+                justifyContent: 'flex-start',
+                color: 'text.secondary',
+                fontWeight: 600,
+              }}
+            >
+              <Typography variant="caption" noWrap component="span" sx={{ fontWeight: 600 }}>
+                {`${t(`LWC.desktop.database_window.${COLUMN_LABEL_KEY[column]}`)}${mark}`}
+              </Typography>
+            </Button>
+          );
+        })}
+      </Box>
       <Box sx={{ flex: 1, minHeight: 0 }}>
         <VirtualList
           rowComponent={DatabaseEntityRow}
@@ -325,6 +461,196 @@ function applyFindingLocally(entity: EntitySummary, finding: HygieneFinding): En
   return entity;
 }
 
+const clampPane = (value: number, min: number, max: number): number => {
+  const rounded = Math.round(value);
+  if (max < min) return min;
+  return Math.min(max, Math.max(min, rounded));
+};
+
+/**
+ * How wide one side pane may be, given the other pane's drawn width, so the
+ * centre keeps MIN_CENTER_PANE_WIDTH. Before the container is measured the
+ * upper bound is open.
+ */
+const paneBounds = (
+  edge: 'left' | 'right',
+  fitted: FittedPaneWidths,
+  containerWidth: number,
+  notesCollapsed: boolean,
+): { min: number; max: number } => {
+  const min = edge === 'left' ? MIN_LEFT_PANE_WIDTH : MIN_RIGHT_PANE_WIDTH;
+  if (!(containerWidth > 0)) return { min, max: Number.MAX_SAFE_INTEGER };
+  const dividers = notesCollapsed ? PANE_DIVIDER_WIDTH : PANE_DIVIDER_WIDTH * 2;
+  const other = edge === 'left' ? fitted.rightWidth : fitted.leftWidth;
+  return { min, max: containerWidth - dividers - MIN_CENTER_PANE_WIDTH - other };
+};
+
+/** Wait this long after the selection last changed before loading its note. */
+const NOTE_FOLLOW_DELAY_MS = 150;
+
+/** Skip re-rendering the note editor when only unrelated window state changed. */
+const MemoEntityNoteEditor = memo(EntityNoteEditor);
+
+const PANE_DIVIDER_SX = {
+  width: PANE_DIVIDER_WIDTH,
+  flexShrink: 0,
+  cursor: 'col-resize',
+  touchAction: 'none',
+  userSelect: 'none',
+  bgcolor: 'transparent',
+  outline: 'none',
+  '&:hover': { bgcolor: 'action.hover' },
+  '&:focus-visible': { bgcolor: 'primary.main' },
+} as const;
+
+/** Arrow keys move a divider by this many px; with Shift, by the larger step. */
+const PANE_KEY_STEP = 16;
+const PANE_KEY_STEP_LARGE = 64;
+
+/**
+ * Draggable, keyboard-operable divider (WAI-ARIA focusable separator).
+ * `edge` says which pane it sizes; `onResize` gets the pane's change in px.
+ */
+const PaneDivider = memo(function PaneDivider({
+  edge,
+  label,
+  value,
+  min,
+  max,
+  onPointerDown,
+  onResize,
+}: {
+  edge: 'left' | 'right';
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onPointerDown: (edge: 'left' | 'right', event: React.PointerEvent<HTMLDivElement>) => void;
+  onResize: (edge: 'left' | 'right', delta: number) => void;
+}) {
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? PANE_KEY_STEP_LARGE : PANE_KEY_STEP;
+    // ArrowRight moves the divider right: wider list, narrower notes.
+    const toward = edge === 'left' ? 1 : -1;
+    let delta: number | null = null;
+    if (event.key === 'ArrowRight') delta = step * toward;
+    else if (event.key === 'ArrowLeft') delta = -step * toward;
+    else if (event.key === 'Home') delta = min - value;
+    else if (event.key === 'End') delta = max - value;
+    if (delta === null) return;
+    event.preventDefault();
+    onResize(edge, delta);
+  };
+  return (
+    <Box
+      role="separator"
+      tabIndex={0}
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuenow={value}
+      aria-valuemin={min}
+      aria-valuemax={Math.max(min, max)}
+      onPointerDown={(event) => onPointerDown(edge, event)}
+      onKeyDown={onKeyDown}
+      sx={PANE_DIVIDER_SX}
+    />
+  );
+});
+
+function DatabaseMaintenancePanel({
+  jobRunning,
+  hasStore,
+  selectedCount,
+  hasProject,
+  onBackfill,
+  onAutoClean,
+  onScans,
+  onHarvest,
+}: {
+  jobRunning: boolean;
+  hasStore: boolean;
+  selectedCount: number;
+  hasProject: boolean;
+  onBackfill: () => void;
+  onAutoClean: () => void;
+  onScans: () => void;
+  onHarvest: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Stack spacing={1.5} sx={{ pb: 2, borderBottom: 1, borderColor: 'divider' }}>
+      <Typography variant="subtitle2">
+        {t('LWC.desktop.database_window.maintenance_title')}
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        {t('LWC.desktop.database_window.maintenance_intro')}
+      </Typography>
+      <Stack spacing={0.5}>
+        <Button
+          fullWidth
+          size="small"
+          variant="outlined"
+          onClick={onBackfill}
+          disabled={jobRunning || !hasStore || selectedCount === 0}
+        >
+          {selectedCount > 0
+            ? t('LWC.desktop.database_window.backfill_count', { count: selectedCount })
+            : t('LWC.desktop.database_window.backfill')}
+        </Button>
+        <Typography variant="caption" color="text.secondary">
+          {selectedCount > 0
+            ? t('LWC.desktop.database_window.backfill_hint_selected', { count: selectedCount })
+            : t('LWC.desktop.database_window.backfill_hint_none')}
+        </Typography>
+      </Stack>
+      <Stack spacing={0.5}>
+        <Button
+          fullWidth
+          size="small"
+          variant="outlined"
+          color="warning"
+          onClick={onAutoClean}
+          disabled={jobRunning || !hasStore}
+        >
+          {t('LWC.desktop.database_window.auto_clean')}
+        </Button>
+        <Typography variant="caption" color="text.secondary">
+          {t('LWC.desktop.database_window.auto_clean_hint')}
+        </Typography>
+      </Stack>
+      <Stack spacing={0.5}>
+        <Button
+          fullWidth
+          size="small"
+          variant="contained"
+          onClick={onScans}
+          disabled={jobRunning || !hasStore}
+        >
+          {t('LWC.desktop.database_window.run_scans')}
+        </Button>
+        <Typography variant="caption" color="text.secondary">
+          {t('LWC.desktop.database_window.run_scans_hint')}
+        </Typography>
+      </Stack>
+      <Stack spacing={0.5}>
+        <Button
+          fullWidth
+          size="small"
+          variant="contained"
+          color="secondary"
+          onClick={onHarvest}
+          disabled={jobRunning || !hasStore || !hasProject}
+        >
+          {t('LWC.desktop.database_window.harvest')}
+        </Button>
+        <Typography variant="caption" color="text.secondary">
+          {t('LWC.desktop.database_window.harvest_hint')}
+        </Typography>
+      </Stack>
+    </Stack>
+  );
+}
+
 function idsRemovedByMerge(finding: HygieneFinding, keepId: string): string[] {
   const related =
     finding.relatedEntityIds ??
@@ -354,9 +680,52 @@ export const DatabaseWindow = () => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const selectionAnchorRef = useRef<string | null>(null);
 
+  const [listColumns, setListColumns] = useState<DatabaseListColumnId[]>(() =>
+    readStoredListColumns(readStoredKindFilter()),
+  );
+  const [sort, setSort] = useState<DatabaseListSort | null>(null);
+  // Saved pane widths (the user's preference) vs. the widths actually drawn, which
+  // fitPaneLayout shrinks to keep the centre readable in a narrow window.
+  const [paneLayout, setPaneLayout] = useState<DatabasePaneLayout>(() => readStoredPaneLayout());
+  const paneLayoutRef = useRef(paneLayout);
+  paneLayoutRef.current = paneLayout;
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const leftPaneRef = useRef<HTMLDivElement>(null);
+  const rightPaneRef = useRef<HTMLDivElement>(null);
+  const containerWidthRef = useRef(0);
+  // Bumped only when a window resize changes the fitted widths, so resizing the
+  // window does not re-render this component on every frame.
+  const [, setFitTick] = useState(0);
+  const fittedPanes = fitPaneLayout(paneLayout, containerWidthRef.current);
+  const fittedPanesRef = useRef(fittedPanes);
+  fittedPanesRef.current = fittedPanes;
+
+  useLayoutEffect(() => {
+    const node = layoutRef.current;
+    if (!node) return;
+    const measure = (width: number) => {
+      containerWidthRef.current = Math.round(width);
+      const next = fitPaneLayout(paneLayoutRef.current, containerWidthRef.current);
+      const shown = fittedPanesRef.current;
+      if (next.leftWidth !== shown.leftWidth || next.rightWidth !== shown.rightWidth) {
+        setFitTick((tick) => tick + 1);
+      }
+    };
+    measure(node.clientWidth);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry) measure(entry.contentRect.width);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   const setKindFilter = useCallback((kind: EntityKind) => {
     setKindFilterState(kind);
     writeStoredKindFilter(kind);
+    setListColumns(readStoredListColumns(kind));
+    setSort(null);
   }, []);
   const [subtypeFilter, setSubtypeFilter] = useState<string>('');
   const thingTypeOptions = readPersistedAuthoritySettings()?.customThingTypes ?? [];
@@ -366,7 +735,6 @@ export const DatabaseWindow = () => {
 
   const [mainPane, setMainPane] = useState<MainPane>('detail');
   const [geoMapPin, setGeoMapPin] = useState<MapPin | null>(null);
-  const [rightTab, setRightTab] = useState('cleaning');
   const [findings, setFindings] = useState<HygieneFinding[]>([]);
   const [findingIndex, setFindingIndex] = useState(0);
   const [projectLang, setProjectLang] = useState<string | null>(null);
@@ -478,25 +846,37 @@ export const DatabaseWindow = () => {
     });
   }, [entities, entityById, kindFilter]);
 
-  const filtered = useMemo(() => {
-    let list = entities.filter((entity) => entity.kind === kindFilter);
+  // Kind/subtype filter, then sort, then search. Search only filters (which
+  // keeps order), so typing in the search box never re-sorts the list.
+  const kindList = useMemo(() => {
+    const list = entities.filter((entity) => entity.kind === kindFilter);
     if (kindFilter === 'thing' && subtypeFilter) {
-      list = list.filter((entity) => entity.subtype === subtypeFilter);
+      return list.filter((entity) => entity.subtype === subtypeFilter);
     }
+    return list;
+  }, [entities, kindFilter, subtypeFilter]);
+
+  const sortedKindList = useMemo(
+    () => (sort ? sortEntities(kindList, sort.column, sort.direction) : kindList),
+    [kindList, sort],
+  );
+
+  const displayed = useMemo(() => {
+    const list = sortedKindList;
     const trimmed = search.trim();
     if (!trimmed) return list;
     const foldedQuery = foldForSearch(trimmed);
     if (foldedQuery) {
-      list = list.filter((entity) =>
+      const folded = list.filter((entity) =>
         [...entity.names, entity.romanized ?? '', entity.projectKey ?? '', entity.id].some(
           (value) => foldForSearch(value).includes(foldedQuery),
         ),
       );
-      if (list.length > 0) return list;
+      if (folded.length > 0) return folded;
     }
     try {
       const regex = new RegExp(trimmed, 'iu');
-      list = list.filter(
+      return list.filter(
         (entity) =>
           entity.names.some((name) => regex.test(name)) ||
           (entity.romanized && regex.test(entity.romanized)) ||
@@ -504,10 +884,11 @@ export const DatabaseWindow = () => {
           regex.test(entity.id),
       );
     } catch {
-      // invalid regex — show unfiltered kind list
+      // Invalid regex: nothing matched as plain text either, so show no rows,
+      // unless the query folded away to nothing (then show the kind list).
+      return foldedQuery ? [] : list;
     }
-    return list;
-  }, [entities, kindFilter, subtypeFilter, search]);
+  }, [sortedKindList, search]);
 
   const selectedEntity = selectedId ? (entityById.get(selectedId) ?? null) : null;
   const currentFinding = findings[findingIndex] ?? null;
@@ -1208,11 +1589,11 @@ export const DatabaseWindow = () => {
       const selected = entityById.get(id);
 
       if (range && selectionAnchorRef.current) {
-        const anchorIdx = filtered.findIndex((entity) => entity.id === selectionAnchorRef.current);
-        const targetIdx = filtered.findIndex((entity) => entity.id === id);
+        const anchorIdx = displayed.findIndex((entity) => entity.id === selectionAnchorRef.current);
+        const targetIdx = displayed.findIndex((entity) => entity.id === id);
         if (anchorIdx >= 0 && targetIdx >= 0) {
           const [lo, hi] = anchorIdx < targetIdx ? [anchorIdx, targetIdx] : [targetIdx, anchorIdx];
-          const rangeIds = filtered.slice(lo, hi + 1).map((entity) => entity.id);
+          const rangeIds = displayed.slice(lo, hi + 1).map((entity) => entity.id);
           setSelectedIds((prev) => (additive ? [...new Set([...prev, ...rangeIds])] : rangeIds));
           setSelectedId(id);
           if (selected) writeLastEntityId(selected.kind, id);
@@ -1236,17 +1617,17 @@ export const DatabaseWindow = () => {
       if (selected) writeLastEntityId(selected.kind, id);
       setMainPane('detail');
     },
-    [entityById, filtered],
+    [entityById, displayed],
   );
 
   const selectAllFiltered = useCallback(() => {
-    const ids = filtered.map((entity) => entity.id);
+    const ids = displayed.map((entity) => entity.id);
     setSelectedIds(ids);
     if (ids[0]) {
       setSelectedId(ids[0]);
       selectionAnchorRef.current = ids[0];
     }
-  }, [filtered]);
+  }, [displayed]);
 
   const clearSelection = useCallback(() => {
     setSelectedIds([]);
@@ -1263,6 +1644,134 @@ export const DatabaseWindow = () => {
   }, [currentFinding]);
 
   const listLoading = reloadBusy;
+
+  const toggleColumn = useCallback(
+    (column: DatabaseListColumnId) => {
+      const next = toggleListColumn(kindFilter, listColumns, column);
+      setListColumns(next);
+      writeStoredListColumns(kindFilter, next);
+      setSort((prev) => (prev && !next.includes(prev.column) ? null : prev));
+    },
+    [kindFilter, listColumns],
+  );
+
+  const toggleSort = useCallback((column: DatabaseListColumnId) => {
+    setSort((prev) => {
+      if (prev?.column !== column) return { column, direction: 'asc' };
+      return { column, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
+    });
+  }, []);
+
+  const setNotesCollapsed = useCallback((notesCollapsed: boolean) => {
+    const next = { ...paneLayoutRef.current, notesCollapsed };
+    paneLayoutRef.current = next;
+    setPaneLayout(next);
+    writeStoredPaneLayout(next);
+  }, []);
+
+  /** Save one pane's new width (already clamped) to state and storage. */
+  const commitPaneWidth = useCallback((edge: 'left' | 'right', width: number) => {
+    const next =
+      edge === 'left'
+        ? { ...paneLayoutRef.current, leftWidth: width }
+        : { ...paneLayoutRef.current, rightWidth: width };
+    paneLayoutRef.current = next;
+    setPaneLayout(next);
+    writeStoredPaneLayout(next);
+  }, []);
+
+  /**
+   * Drag a divider. While dragging, only the pane element's width is written
+   * (once per animation frame), so React does not re-render the window on every
+   * pointer move. State and storage are updated once, on release.
+   */
+  const beginPaneDrag = useCallback(
+    (edge: 'left' | 'right', event: React.PointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const handle = event.currentTarget;
+      const pane = edge === 'left' ? leftPaneRef.current : rightPaneRef.current;
+      if (!pane) return;
+      const startX = event.clientX;
+      const fitted = fittedPanesRef.current;
+      const startWidth = edge === 'left' ? fitted.leftWidth : fitted.rightWidth;
+      const { min, max } = paneBounds(
+        edge,
+        fitted,
+        containerWidthRef.current,
+        paneLayoutRef.current.notesCollapsed,
+      );
+      handle.setPointerCapture(event.pointerId);
+
+      let width = startWidth;
+      let frame = 0;
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startX;
+        width = clampPane(edge === 'left' ? startWidth + dx : startWidth - dx, min, max);
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          pane.style.width = `${width}px`;
+        });
+      };
+
+      const end = () => {
+        handle.removeEventListener('pointermove', onMove);
+        handle.removeEventListener('pointerup', end);
+        handle.removeEventListener('pointercancel', end);
+        if (frame) cancelAnimationFrame(frame);
+        pane.style.width = `${width}px`;
+        if (width !== startWidth) commitPaneWidth(edge, width);
+      };
+      handle.addEventListener('pointermove', onMove);
+      handle.addEventListener('pointerup', end);
+      handle.addEventListener('pointercancel', end);
+    },
+    [commitPaneWidth],
+  );
+
+  /** Keyboard resize from a focused divider. */
+  const resizePane = useCallback(
+    (edge: 'left' | 'right', delta: number) => {
+      const fitted = fittedPanesRef.current;
+      const current = edge === 'left' ? fitted.leftWidth : fitted.rightWidth;
+      const { min, max } = paneBounds(
+        edge,
+        fitted,
+        containerWidthRef.current,
+        paneLayoutRef.current.notesCollapsed,
+      );
+      const width = clampPane(current + delta, min, max);
+      if (width !== current) commitPaneWidth(edge, width);
+    },
+    [commitPaneWidth],
+  );
+
+  const leftPaneBounds = paneBounds(
+    'left',
+    fittedPanes,
+    containerWidthRef.current,
+    paneLayout.notesCollapsed,
+  );
+  const rightPaneBounds = paneBounds(
+    'right',
+    fittedPanes,
+    containerWidthRef.current,
+    paneLayout.notesCollapsed,
+  );
+
+  // The notes editor reads SQLite and parses XML for each entity. Follow the
+  // selection only once it settles, so clicking or arrowing through the list
+  // does not load a note per row.
+  const [noteEntityId, setNoteEntityId] = useState<string | null>(selectedId);
+  useEffect(() => {
+    if (selectedId === null) {
+      setNoteEntityId(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setNoteEntityId(selectedId), NOTE_FOLLOW_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [selectedId]);
 
   return (
     <Box
@@ -1389,13 +1898,12 @@ export const DatabaseWindow = () => {
         </Typography>
       )}
 
-      <Box sx={{ display: 'flex', flex: 1, minHeight: 0 }}>
+      <Box ref={layoutRef} sx={{ display: 'flex', flex: 1, minHeight: 0 }}>
         <Box
+          ref={leftPaneRef}
+          style={{ width: fittedPanes.leftWidth }}
           sx={{
-            width: 300,
             flexShrink: 0,
-            borderRight: 1,
-            borderColor: 'divider',
             bgcolor: 'background.paper',
             display: 'flex',
             flexDirection: 'column',
@@ -1405,14 +1913,27 @@ export const DatabaseWindow = () => {
         >
           <DatabaseEntityList
             entities={entities}
-            filtered={filtered}
+            filtered={displayed}
             selectedIds={selectedIds}
             loading={listLoading}
+            columns={listColumns}
+            sort={sort}
+            onToggleColumn={toggleColumn}
+            onSort={toggleSort}
             onSelect={selectEntity}
             onSelectAllFiltered={selectAllFiltered}
             onClearSelection={clearSelection}
           />
         </Box>
+        <PaneDivider
+          edge="left"
+          label={t('LWC.desktop.database_window.resize_list')}
+          value={fittedPanes.leftWidth}
+          min={leftPaneBounds.min}
+          max={leftPaneBounds.max}
+          onPointerDown={beginPaneDrag}
+          onResize={resizePane}
+        />
 
         <Box
           sx={{
@@ -1427,6 +1948,16 @@ export const DatabaseWindow = () => {
         >
           {mainPane === 'issues' && (
             <>
+              <DatabaseMaintenancePanel
+                jobRunning={jobRunning}
+                hasStore={Boolean(activeStore)}
+                selectedCount={selectedIds.length}
+                hasProject={Boolean(rootPath)}
+                onBackfill={() => void runBackfill()}
+                onAutoClean={() => void runAutoClean()}
+                onScans={() => void runScans()}
+                onHarvest={() => void runHarvest()}
+              />
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Typography variant="subtitle2">
                   {currentFinding
@@ -1592,9 +2123,21 @@ export const DatabaseWindow = () => {
           )}
         </Box>
 
+        {!paneLayout.notesCollapsed && (
+          <PaneDivider
+            edge="right"
+            label={t('LWC.desktop.database_window.resize_notes')}
+            value={fittedPanes.rightWidth}
+            min={rightPaneBounds.min}
+            max={rightPaneBounds.max}
+            onPointerDown={beginPaneDrag}
+            onResize={resizePane}
+          />
+        )}
         <Box
+          ref={rightPaneRef}
+          style={{ width: fittedPanes.rightWidth }}
           sx={{
-            width: 300,
             flexShrink: 0,
             borderLeft: 1,
             borderColor: 'divider',
@@ -1604,108 +2147,41 @@ export const DatabaseWindow = () => {
             minHeight: 0,
           }}
         >
-          <Tabs
-            value={rightTab}
-            onChange={(_event, value: string) => setRightTab(value)}
-            variant="fullWidth"
-            sx={{ minHeight: 42 }}
-          >
-            <Tab
-              value="cleaning"
-              label={t('LWC.desktop.database_window.tab_cleaning')}
-              sx={{ minHeight: 42 }}
-            />
-            <Tab
-              value="notes"
-              label={t('LWC.desktop.database_window.tab_notes')}
-              sx={{ minHeight: 42 }}
-            />
-          </Tabs>
-          <Divider />
-          {rightTab === 'cleaning' && (
-            <Stack spacing={1.5} sx={{ p: 1.5, overflow: 'auto' }}>
-              <Typography variant="subtitle2">
-                {t('LWC.desktop.database_window.maintenance_title')}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {t('LWC.desktop.database_window.maintenance_intro')}
-              </Typography>
-
-              <Stack spacing={0.5}>
-                <Button
-                  fullWidth
-                  size="small"
-                  variant="outlined"
-                  onClick={() => void runBackfill()}
-                  disabled={jobRunning || !activeStore || selectedIds.length === 0}
-                >
-                  {selectedIds.length > 0
-                    ? t('LWC.desktop.database_window.backfill_count', {
-                        count: selectedIds.length,
-                      })
-                    : t('LWC.desktop.database_window.backfill')}
-                </Button>
-                <Typography variant="caption" color="text.secondary">
-                  {selectedIds.length > 0
-                    ? t('LWC.desktop.database_window.backfill_hint_selected', {
-                        count: selectedIds.length,
-                      })
-                    : t('LWC.desktop.database_window.backfill_hint_none')}
+          {paneLayout.notesCollapsed ? (
+            <Tooltip title={t('LWC.desktop.database_window.expand_notes')} placement="left">
+              <IconButton
+                size="small"
+                aria-label={t('LWC.desktop.database_window.expand_notes')}
+                onClick={() => setNotesCollapsed(false)}
+                sx={{ borderRadius: 0, alignSelf: 'center', mt: 0.5 }}
+              >
+                <ChevronLeftIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          ) : (
+            <>
+              <Stack
+                direction="row"
+                alignItems="center"
+                sx={{ px: 1, minHeight: 36, borderBottom: 1, borderColor: 'divider' }}
+              >
+                <Typography variant="subtitle2" sx={{ flex: 1 }}>
+                  {t('LWC.desktop.database_window.tab_notes')}
                 </Typography>
+                <Tooltip title={t('LWC.desktop.database_window.collapse_notes')}>
+                  <IconButton
+                    size="small"
+                    aria-label={t('LWC.desktop.database_window.collapse_notes')}
+                    onClick={() => setNotesCollapsed(true)}
+                  >
+                    <ChevronRightIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
               </Stack>
-
-              <Stack spacing={0.5}>
-                <Button
-                  fullWidth
-                  size="small"
-                  variant="outlined"
-                  color="warning"
-                  onClick={() => void runAutoClean()}
-                  disabled={jobRunning || !activeStore}
-                >
-                  {t('LWC.desktop.database_window.auto_clean')}
-                </Button>
-                <Typography variant="caption" color="text.secondary">
-                  {t('LWC.desktop.database_window.auto_clean_hint')}
-                </Typography>
-              </Stack>
-
-              <Stack spacing={0.5}>
-                <Button
-                  fullWidth
-                  size="small"
-                  variant="contained"
-                  onClick={() => void runScans()}
-                  disabled={jobRunning || !activeStore}
-                >
-                  {t('LWC.desktop.database_window.run_scans')}
-                </Button>
-                <Typography variant="caption" color="text.secondary">
-                  {t('LWC.desktop.database_window.run_scans_hint')}
-                </Typography>
-              </Stack>
-
-              <Stack spacing={0.5}>
-                <Button
-                  fullWidth
-                  size="small"
-                  variant="contained"
-                  color="secondary"
-                  onClick={() => void runHarvest()}
-                  disabled={jobRunning || !activeStore || !rootPath}
-                >
-                  {t('LWC.desktop.database_window.harvest')}
-                </Button>
-                <Typography variant="caption" color="text.secondary">
-                  {t('LWC.desktop.database_window.harvest_hint')}
-                </Typography>
-              </Stack>
-            </Stack>
-          )}
-          {rightTab === 'notes' && (
-            <Box sx={{ flex: 1, minHeight: 0, p: 1.5 }}>
-              <EntityNoteEditor store={activeStore} entityId={selectedId} />
-            </Box>
+              <Box sx={{ flex: 1, minHeight: 0, p: 1.5, overflow: 'auto' }}>
+                <MemoEntityNoteEditor store={activeStore} entityId={noteEntityId} />
+              </Box>
+            </>
           )}
         </Box>
       </Box>

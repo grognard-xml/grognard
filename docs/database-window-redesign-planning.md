@@ -1,0 +1,225 @@
+# Database window: read, edit, curate
+
+**Status (2026-12-10):** Draft. **Phase 1 (browse chrome) is done.** Active redesign of the shipped Database window. The window already lists, searches, and displays entities (V0–V4 in [entity-database-viewer-planning.md](entity-database-viewer-planning.md)). This doc is about how that window should feel in daily scholarly use. Companion to [entity-fast-entry-planning.md](entity-fast-entry-planning.md) (spreadsheet-style bulk edit; deferred to phase 7 here).
+
+## 1. Why this doc exists
+
+The Database window is the place to consult a person, place, text, or other entity outside the XML editor. Phase 1 moved maintenance into the Issues review and turned the entity list into a compact table. The record itself is still a comparison card: every field is present, empty fields show an em dash, and sections sit in bordered accordions.
+
+Two activities are different, and they need different presentations of the same record:
+
+- **Consultation** — who is this, and what do we know?
+- **Editing** — how quickly can one field be entered or corrected?
+- **Curation** — how is the database as a whole made more consistent?
+
+Guiding principle:
+
+> Read like a biographical dictionary. Edit like Zotero. Curate like a database. Navigate like a hypertext.
+
+The visual target is a dense desktop scholarly application. The existing dark petrol accent stays. Improvements come from typography, hierarchy, keyboard interaction, and removing containers, rather than from a dashboard treatment.
+
+## 2. Two surfaces, one store
+
+Grognard already has two entity screens. They must not grow a second data model or a second save path.
+
+| Surface         | File                                                         | Job today                                                                                                                                                   |
+| --------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database window | `apps/commons/src/desktop/databaseWindow/DatabaseWindow.tsx` | Browse and read. Notes autosave. Scans, harvest, and merges run here.                                                                                       |
+| Editor sidebar  | `apps/commons/src/desktop/sidebar/SidebarDatabaseTab.tsx`    | The real entity form: typed names, date qualifiers, authorities, explicit Save. Also the place that can jump the XML editor to mentions of the open entity. |
+
+Both read `EntitySummary` (`packages/cwrc-leafwriter/src/autoTagging/entityOps.ts`) and write through `EntityStore` methods such as `sqliteUpdateNames`, `sqliteSetUserDate`, `sqliteUpdateDescription`, and `sqliteSetNote`. The sidebar's `saveEdit` batches those calls behind one Save button. The window's note editor already calls `sqliteSetNote` on its own, about a second after typing stops.
+
+Editing inside the window must call those same store methods. Copying the sidebar form into the window would mean two forms to keep in step.
+
+## 3. Where the window stands today
+
+### 3.1 Layout
+
+Three columns in `DatabaseWindow.tsx`. The left and right panes are resizable, and the right pane collapses to a rail. Widths and the collapsed state are stored in `databaseViewPrefs.ts`.
+
+| Column | Default                                | Contents                                                       |
+| ------ | -------------------------------------- | -------------------------------------------------------------- |
+| Left   | 440px, minimum 220                     | Virtualized entity table (`react-window`)                      |
+| Centre | Flexible, at least ~280 while dragging | `EntityCompareCard` in detail mode, or the issues review queue |
+| Right  | 300px, minimum 200, or a 28px rail     | Notes only (`EntityNoteEditor`, which autosaves)               |
+
+Backfill, Auto-clean, Run scans, and Harvest sit at the top of the Issues pane, including when the queue is empty. Opening a record returns the centre to the card.
+
+### 3.2 List
+
+Each row is one text line (`DATABASE_ENTITY_ROW_HEIGHT` is 32). Cells are separate: name, romanization, dates, authority, authors, administrative level, and sub-type. Name cannot be hidden. The visible set is remembered per entity kind in `databaseViewPrefs.ts`, along with the kind filter and the last-opened entity. Clicking a column header sorts the current list for the session; empty values stay last. `databaseEntityLabel` still builds the old one-line string for tests; the table does not use it.
+
+Shift-click and Command-click multi-select already work. That selection is what Backfill scopes to.
+
+### 3.3 Centre card
+
+`EntityCompareCard` was built for side-by-side merge review: every field visible, differences highlighted. Detail mode reuses it as the reading view. Consequences:
+
+- Names, noble titles, and roles are outlined accordions.
+- Description is a bordered fieldset.
+- Empty fields render an em dash instead of disappearing.
+- Dates are `startYear–endYear` only. Qualifiers stored on the record (`fl.`, `ca.`, `not before`, `not after`, and the sidebar's birth qualifiers) are dropped.
+- Other names are chips such as `景純 (courtesy)`. The type vocabulary itself is already canonical (`nameTypes.ts`: courtesy, art, posthumous, temple, dharma, pen, romanization, and others).
+- Authority ids are chips. They do not open CBDB, Wikidata, or the other sources.
+- Project key and central key are shown in monospace. Those keys are what corpus `@key` values point at. The card does not list the passages.
+
+### 3.4 Search
+
+The window already searches as plain text first. The query is folded (so romanization and case do not have to match exactly) and matched as a substring against names, romanization, project key, and id. A regular expression is tried only when that substring finds nothing. The sidebar search is the other way around: the box is compiled as a regular expression immediately. The window should grow an explicit regex toggle rather than inherit the sidebar's default.
+
+### 3.5 Maintenance, already two behaviours
+
+| Action               | What it does now                                                                                                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Run scans, Harvest   | Build a review queue and switch the centre pane to Issues: Prev/Next, Accept, Skip, Mark intentional, and a side-by-side merge with a choice of which record to keep. Accepted fixes stay local until Save & exit. |
+| Backfill, Auto-clean | Write to the database immediately, then reload. The only report is a snackbar count. There is no preview of fields to be added or of before-and-after values.                                                      |
+
+Harvest already lists project XML files and reads them. A passage list for one entity is the same walk, looking for that entity's project key.
+
+### 3.6 What the record already holds
+
+`EntitySummary` already carries typed `nameEntries`, family and given name, `startYear` / `endYear`, work-date precision, nationalities, `placesOfOrigin`, `roles`, `nobleTitles`, authorities, description, subtype, place coordinates, and per-value provenance (`origin`, `source`, `status`: see [entity-data-provenance.md](entity-data-provenance.md)).
+
+Roles, dynasties, and origins are string lists. The card prints them with a comma join. Adding a row in the interface is a presentation change. Pointing an origin at another entity is a further step: `sqliteSetOriginReference` can store a reference on an origin value, and the window never offers that. Roles are not references.
+
+There is no field-definition object that a reading card, an edit form, and a table could share. Person, place, and work branches are handwritten in `EntityCompareCard` and handwritten again in the sidebar.
+
+## 4. Target layout
+
+Keep three columns. Change what they are for, and how much room each one gets.
+
+| Column | Consultation                                                             | Editing                       | Curation                                                |
+| ------ | ------------------------------------------------------------------------ | ----------------------------- | ------------------------------------------------------- |
+| Left   | Search, sort, select                                                     | Same list, still visible      | Same list; multi-select feeds bulk actions              |
+| Centre | Reading card                                                             | Compact form                  | Review queue (already the Issues pane)                  |
+| Right  | Authorities, provenance, relationships, occurrences, notes. Collapsible. | Same context, still available | Summary of issue counts, then the existing review tools |
+
+All three columns resizable. The right column collapsible, so a wide reading card is the default and maintenance is one step away.
+
+Cleaning has left the permanent sidebar (phase 1). Scans, harvest, and merges stay the Issues pane. Backfill and Auto-clean still write immediately; a preview before they write is phase 6. They live at the top of Issues, not beside the open record.
+
+## 5. View and edit are different presentations
+
+View mode is not a disabled copy of the form.
+
+**View.** Large Chinese primary name, romanization, a short biographical line (dates with their qualifier, a role or a dynasty when present). Empty sections omitted. No per-section borders. Authority identifiers open the external record. Notes and descriptions render as Markdown when they are Markdown. Later, the card can be copied as Markdown, HTML, or plain text. Person, text, and place may eventually use different reading templates (biography, bibliography, gazetteer) on top of the same fields. The first template is the person card; the others wait until the person card is the one we actually read.
+
+**Edit.** Compact, predictable, keyboard-driven. Every field is present, empty or not. Labels in a narrow fixed column; values use the rest of the width. Section headings and a horizontal rule, not an accordion around each group. Tab commits and moves on. One field saves itself. A small "saving" indicator replaces the Save button for that field. Undo starts as "undo the last saved field," not as a full history of the database.
+
+The sidebar form remains the editor used while tagging. It should gain the same per-field save once the window has it, so the two screens do not diverge. That follow-through is part of phase 4, not a separate project.
+
+## 6. Phases
+
+Do 1–3 before adding fields or a new curation workspace. Phase 3 is ahead of the original sketch because the file walk already exists and it is what makes the window a research tool.
+
+### Phase 1 — Browse chrome
+
+**Status: Done (2026-12-10).**
+
+**Change.** Compact list rows. Separate, optional columns (for a person: name, romanization, dates, authority; remembered per entity kind in `databaseViewPrefs`). Resizable columns and a collapsible right column. Move Cleaning off the permanent sidebar into the existing Issues entry.
+
+**Impact.** High. Local to `DatabaseWindow.tsx`, `databaseEntityLabel.ts`, and `databaseViewPrefs.ts`. The list stays virtualized; row height drops because the row is one text line, not because virtualization goes away.
+
+**Done when.** A person row is about one line tall and can show dates in their own column. Dragging a divider changes column width. Opening a record does not show Backfill and Auto-clean beside it. Issues still opens the current review queue.
+
+### Phase 2 — Reading card
+
+**Change.** A consultation layout for the selected entity, starting with persons. Hide empty sections. Show the date qualifier the sidebar already stores. Render typed names as labelled lines (courtesy name 字, art name 號) rather than `(courtesy)` chips. Authority chips open outward. Drop accordions and fieldset borders in this layout. Keep `EntityCompareCard` as it is for the merge queue, where the em dash and the highlight are the point.
+
+**Impact.** Very high. This is the screen used every time a record is opened.
+
+**Done when.** Guo Pu's card reads as a short biographical entry. An empty noble-title section is absent. A CBDB or Wikidata id opens that record. The merge review queue still uses the comparison card.
+
+### Phase 3 — Occurrences
+
+**Change.** On the right, for the selected entity: authority links, a notes pane (the current editor), and a list of corpus passages whose `@key` is this entity's project key. Each row names the file and a short snippet. Choosing one opens the XML editor at that passage. Harvest's project-file walk is the model; this scan looks up one key instead of proposing new entities. The sidebar's existing jump (`TEI//persName[@key="…"]` and the same for other kinds) is the editor-side action to reuse.
+
+**Impact.** High. This is the hypertext step.
+
+**Done when.** From Guo Pu's record, every tagged passage in the open project is listed, and one of them opens in the editor on that passage. A central-only entity with no project key explains that, instead of showing an empty list with no reason. Cross-project aggregation for a central database stays out of scope, as in the viewer plan.
+
+### Phase 4 — Edit mode, autosave, keyboard
+
+**Change.** A view/edit switch on the centre card. Edit mode writes one field through the existing `EntityStore` methods. Autosave with a discreet indicator. Undo of the last saved field. Keyboard navigation inside the form.
+
+Shortcuts, checked against [keyboard-shortcuts.md](keyboard-shortcuts.md). Several of the first-draft bindings are already global and must not be reused as-is:
+
+| Intended action        | Draft binding      | Conflict                                                                                                           |
+| ---------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| Focus entity search    | Cmd/Ctrl+F         | Global Find                                                                                                        |
+| Create entity          | Cmd/Ctrl+N         | Global New File                                                                                                    |
+| Undo last field edit   | Cmd/Ctrl+Z         | Global editor undo. Inside the database window, undo should be the field undo while a database field is focused.   |
+| Toggle view/edit       | Cmd/Ctrl+E         | Free in the shortcut list today. Use this only while the database window is focused.                               |
+| Previous / next entity | Cmd/Ctrl+Up / Down | Safe if scoped to the database window.                                                                             |
+| Duplicate entity       | Cmd/Ctrl+D         | Do not ship in this phase. Duplicating a person copies authority links and corpus keys; that needs its own design. |
+
+Field keys, only while a field in this window is being edited:
+
+| Key             | Action                                                     |
+| --------------- | ---------------------------------------------------------- |
+| Tab / Shift+Tab | Commit the field and move                                  |
+| Enter           | Commit a single-line field                                 |
+| Escape          | Cancel the in-progress edit and restore the previous value |
+
+**Input methods.** Enter, Escape, and the arrow keys must not commit a field while a Chinese or Japanese input method is still composing. Composition is signalled by `isComposing` on the keyboard event (and by `compositionstart` / `compositionend`). Saving a half-composed string is a data bug, not a polish item. Test with a CJK input method before calling this phase done.
+
+**Impact.** Very high, and the first phase that touches save behaviour. Notes already autosave; this phase extends that pattern to structured fields.
+
+**Done when.** Changing a courtesy name does not require a Save button. Escape during composition does not write. Undo restores the previous saved value of that field. The sidebar form can save a field the same way, or it still has Save and the window is the only autosave surface — pick one in implementation and record it here. Default preference: both surfaces call the same per-field writers; the sidebar loses its batch Save once those writers are covered.
+
+### Phase 5 — Repeatable fields, then links
+
+**Change.** Roles, dynasties, and origins become rows with an add control, in both view (joined or listed, empty hidden) and edit (one row per value). Names already work this way in the sidebar (`EntityNamesAccordion`); the window's edit mode should use that pattern rather than a new one.
+
+Linking a value to another entity is a later slice of this phase. Origins have a reference slot (`sqliteSetOriginReference`). Roles do not. Do not pretend a comma-separated string is a link. The control may offer "link to a place" beside the free text; free text remains valid.
+
+**Impact.** Very high for data entry. Schema work is limited to whatever role-linking needs, and that slice waits until the row UI exists.
+
+**Done when.** Adding an office does not mean editing a comma-separated string. An origin can stay plain text. A linked origin, if implemented in this phase, stores a reference and still displays the name.
+
+### Phase 6 — Curation previews
+
+**Change.** Leave the Issues queue (scans, harvest, merge) as the curation workspace. Add the missing preview for the two actions that write immediately:
+
+- Backfill: which fields will be added, from which authority, before apply.
+- Auto-clean: before-and-after values, before apply.
+
+A count summary (duplicates, missing authority links, incomplete records) can sit on that workspace. It is a view over the findings the scans already compute, not a new detector.
+
+Bulk actions on a multi-selection already have a hook: Backfill uses `selectedIds`. Further bulk actions belong on a toolbar that appears when more than one row is selected, not on the reading card.
+
+**Impact.** High. The review queue itself does not need to be reinvented.
+
+**Done when.** Auto-clean and Backfill show the proposed writes and apply only after confirmation. Scan and Harvest still open the current queue.
+
+### Phase 7 — Table mode
+
+Not in this redesign's first implementation. [entity-fast-entry-planning.md](entity-fast-entry-planning.md) is the spec for a keyboard-driven grid (type, Enter, next row, paste from a spreadsheet). Build it after phases 1–4, so the grid and the card share selection, filters, and the per-field writers.
+
+A full field-schema engine is not a prerequisite for the reading card. It becomes worth extracting when the grid is started, so person columns and place columns are not handwritten a third time. `EntitySummary` remains the row. Kinds simply leave some columns unused.
+
+## 7. Explicitly out of scope
+
+- A second entity form that does not call `EntityStore`.
+- Restyling the merge comparison card into the reading card. They are different presentations and both stay.
+- Cross-project backlink aggregation for central-mode databases.
+- Automatic refresh of an authority cache when the upstream record changes.
+- Copy-as-Markdown/HTML, entity-specific gazetteer and bibliography templates, and duplicate-entity, until the person reading card and edit mode are in use.
+- Replacing the sidebar while a document is being tagged. The sidebar stays; it shares writers with the window.
+
+## 8. Open questions
+
+- **Which authority URL pattern** each id type uses (CBDB, Wikidata, DILA, VIAF, others). Phase 2 needs a small map of type → URL, and a decision for types that have no public page.
+- **Snippet length and tagging** for occurrences. A passage may be a `persName`, `placeName`, or another element. The list should show the element and a short surrounding string, and should not require the scholar to read the XPath.
+- **Sidebar Save.** Phase 4 prefers one per-field writer used by both screens. If the sidebar dialog must keep a single Save for a while, say so in this doc when that choice is made.
+- **Column set per kind** for phase 1. Resolved: person shows name, romanization, dates, and authority; place shows name and administrative level; work shows name, author, and dates; organization and office show name and romanization; thing shows name and sub-type. The column menu can turn the others on, and the choice is remembered per kind.
+
+## 9. Relationship to existing docs
+
+| Document                                                                 | Role                                                                                                                         |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| [entity-database-viewer-planning.md](entity-database-viewer-planning.md) | Shipped viewer (query, normalized fields, list, card, sidebar edit). Historical. This doc redesigns the window on top of it. |
+| [entity-fast-entry-planning.md](entity-fast-entry-planning.md)           | Bulk grid. Phase 7 of this doc. Do not start it from here.                                                                   |
+| [entity-data-provenance.md](entity-data-provenance.md)                   | `origin` / `source` / `status` on values. The right-hand column should show this; the reading card should not lead with it.  |
+| [keyboard-shortcuts.md](keyboard-shortcuts.md)                           | Global bindings phase 4 must not steal.                                                                                      |
+| **This doc**                                                             | Consultation layout, reading card, occurrences, shared edit path, curation previews.                                         |

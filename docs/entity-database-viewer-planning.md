@@ -1,6 +1,6 @@
 # Entity database & the case for a "database viewer"
 
-**Status (2026-08-01):** **Shipped** — SQLite database panel + entity card viewer cover the V0–V4 intent (query, normalized fields, browse/search, backlinks where implemented, inline edit). This doc is historical design context. Companion to [authority-packs-planning.md](authority-packs-planning.md), [Auto-tagging-phases.md](Auto-tagging-phases.md).
+**Status (2026-08-01):** **Shipped** — SQLite database panel + entity card viewer cover the V0–V4 intent (query, normalized fields, browse/search, backlinks where implemented, inline edit). This doc is historical design context. The active redesign of the Database window is [database-window-redesign-planning.md](database-window-redesign-planning.md). Companion to [authority-packs-planning.md](authority-packs-planning.md), [Auto-tagging-phases.md](Auto-tagging-phases.md).
 
 ## 1. Why this doc exists
 

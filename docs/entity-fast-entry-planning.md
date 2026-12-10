@@ -1,6 +1,6 @@
 # Fast keystroke-driven data entry for entity cards
 
-**Status (2026-08-05):** Draft for discussion. Companion to [entity-database-viewer-planning.md](entity-database-viewer-planning.md) (which covers the shipped card viewer/editor this doc proposes to extend, not replace).
+**Status (2026-08-05):** Draft for discussion. Deferred to phase 7 of [database-window-redesign-planning.md](database-window-redesign-planning.md). Companion to [entity-database-viewer-planning.md](entity-database-viewer-planning.md) (the shipped card viewer this doc proposes to extend, not replace).
 
 ## 1. Why this doc exists
 

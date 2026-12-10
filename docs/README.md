@@ -49,12 +49,14 @@ Read in roughly this order:
 
 Supporting / deeper:
 
-| Doc                                                                      | Notes                                                                                  |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| [authority-databases-planning.md](authority-databases-planning.md)       | CBDB/DILA field detail (partially superseded by packs plan — keep for field reference) |
-| [wikidata-tag-packs-planning.md](wikidata-tag-packs-planning.md)         | Wikidata pack deep dive                                                                |
-| [dual-entity-database-planning.md](dual-entity-database-planning.md)     | Historical dual-DB / bridge design; SQLite plan supersedes parts of this               |
-| [entity-database-viewer-planning.md](entity-database-viewer-planning.md) | Database window / viewer (**shipped** — historical)                                    |
+| Doc                                                                          | Notes                                                                                  |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [authority-databases-planning.md](authority-databases-planning.md)           | CBDB/DILA field detail (partially superseded by packs plan — keep for field reference) |
+| [wikidata-tag-packs-planning.md](wikidata-tag-packs-planning.md)             | Wikidata pack deep dive                                                                |
+| [dual-entity-database-planning.md](dual-entity-database-planning.md)         | Historical dual-DB / bridge design; SQLite plan supersedes parts of this               |
+| [entity-database-viewer-planning.md](entity-database-viewer-planning.md)     | Database window / viewer (**shipped** — historical)                                    |
+| [database-window-redesign-planning.md](database-window-redesign-planning.md) | Active redesign of the Database window (read / edit / curate)                          |
+| [entity-fast-entry-planning.md](entity-fast-entry-planning.md)               | Spreadsheet-style bulk edit (draft; phase 7 of the redesign)                           |
 
 ---
 
@@ -62,6 +64,8 @@ Supporting / deeper:
 
 | Doc                                                                                                                     | Topic                                                                                       |
 | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [database-window-redesign-planning.md](database-window-redesign-planning.md)                                            | Database window: reading card, occurrences, shared edit path                                |
+| [entity-fast-entry-planning.md](entity-fast-entry-planning.md)                                                          | Keystroke-driven bulk edit grid (deferred; see the redesign plan, phase 7)                  |
 | [person-shortform-autotag-planning.md](person-shortform-autotag-planning.md)                                            | Short-form person names (phase 2)                                                           |
 | [norbert-noble-title-autotagging-plan.md](norbert-noble-title-autotagging-plan.md)                                      | Norbert noble titles                                                                        |
 | [placename-geo-disambiguation-planning.md](placename-geo-disambiguation-planning.md)                                    | Place geo disambiguation + map (authoritative for maps)                                     |
