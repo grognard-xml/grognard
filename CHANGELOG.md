@@ -1356,3 +1356,11 @@ The last step of an import (and `finalize_body` run over a file already in the p
 - Clearing a name removes only that name, never the primary name or the same text under another type. Changing a courtesy name keeps where it came from. When a rename lands on a name the record already has, the authority's copy is kept, and a name from an authority that you remove is remembered as removed, so a later harvest does not add it back.
 - Names in the form keep their language, so Japanese and Tibetan are drawn in the right fonts, and the inputs are tall enough for Tibetan stacks. Language names in the translation picker, and the work-date qualifiers (not before, not after, ca.), are translated.
 - The sidebar's name, romanization, and description now save when you leave them, and Enter saves them. Save appears only while authority assertions are waiting; otherwise the button reads Close. Escape in the description restores it without closing the dialog, and a failed save is reported.
+
+### Database window: edit dynasties, places of origin, and offices
+
+- In the edit form, a person's dynasties, places of origin, and offices (Roles) are now one row each, with an empty row at the end to add another. Type in a row to change it, clear it to remove it, and use the empty row to add one. Each row saves when you leave it, and `Cmd/Ctrl+Z` undoes the last change.
+- Changing the text of a row keeps where it came from (an authority such as CBDB, or the XML). If the row was linked to an office or dynasty record or carried a reference, the link is cleared, since it named the old text.
+- Adding or renaming to a value the list already has shows "This is already in the list" and keeps what you typed. Undoing the removal of a row that came from an authority brings that row back, with its source, rather than a copy of your own.
+- The rows use the language of the record's primary name, so Japanese office titles are drawn with Japanese glyph shapes. Screen readers announce each row separately ("Roles 2") and the empty row as "Add to Roles".
+- In Traditional Chinese, "Place of origin" now reads 籍貫 instead of 出生地, which means birthplace.
