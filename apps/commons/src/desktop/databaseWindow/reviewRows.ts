@@ -1,3 +1,4 @@
+import { canonicalNationalityLabel } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/dynastyCrosswalk';
 import type {
   EntityAssertionSummary,
   EntitySummary,
@@ -102,6 +103,13 @@ const ACCEPT_MODE: Partial<Record<ReviewField, ReviewAcceptMode>> = {
   level: 'adminLevel',
 };
 
+/** Add an authority name once, however it is capitalised (`Norbert`, `NORBERT`). */
+function addSource(sources: string[], source: string | null | undefined): void {
+  if (!source) return;
+  const name = source.toLowerCase();
+  if (!sources.some((existing) => existing.toLowerCase() === name)) sources.push(source);
+}
+
 /**
  * Active and rejected values from an authority, grouped by field and value.
  * A value the user accepted is `origin = 'user'` and leaves the list; XML
@@ -125,7 +133,7 @@ export function reviewRows(entity: EntitySummary): ReviewGroups {
     const group = groups.get(id);
     if (group) {
       group.keys.push(assertion.key);
-      if (source && !group.sources.includes(source)) group.sources.push(source);
+      addSource(group.sources, source);
       continue;
     }
     groups.set(id, {
@@ -154,4 +162,46 @@ export function reviewYear(value: string): number | null {
   if (!match) return null;
   const year = Number.parseInt(match[1]!, 10);
   return Number.isFinite(year) ? year : null;
+}
+
+/**
+ * For one value shown in the edit form: the authorities it came from, accepted
+ * or not, and what is still waiting for accept or reject.
+ */
+export function valueProvenance(
+  entity: EntitySummary,
+  field: ReviewField,
+  value: string,
+  pending: ReviewRow[],
+): { sources: string[]; pending: ReviewRow[] } {
+  const target = value.trim();
+  if (!target) return { sources: [], pending: [] };
+  const matching = pending.filter((row) => row.field === field && row.value === target);
+  const sources: string[] = [];
+  for (const source of matching.flatMap((row) => row.sources)) addSource(sources, source);
+  for (const assertion of entity.assertions) {
+    if (assertion.status !== 'active' || assertion.value.trim() !== target) continue;
+    if (reviewFieldOf(assertion) !== field) continue;
+    addSource(sources, assertion.source?.split(':')[0]?.trim());
+  }
+  return { sources, pending: matching };
+}
+
+/**
+ * The authorities a value shown on the record card came from, whether or not it
+ * has been accepted. The card shows a nationality under its preferred label, so
+ * the stored label is compared in that form.
+ */
+export function valueSources(entity: EntitySummary, field: ReviewField, value: string): string[] {
+  const sources: string[] = [];
+  const target = value.trim();
+  for (const assertion of entity.assertions) {
+    if (assertion.status !== 'active' || reviewFieldOf(assertion) !== field) continue;
+    const stored =
+      field === 'dynasty'
+        ? canonicalNationalityLabel(assertion.source, assertion.ref, assertion.value)
+        : assertion.value.trim();
+    if (stored === target) addSource(sources, assertion.source?.split(':')[0]?.trim());
+  }
+  return sources;
 }

@@ -7,6 +7,7 @@ import {
   writeWorkDates,
   type WorkDateDraft,
   editNameRows,
+  editNameTypes,
   fieldUndo,
   personDatesFromEntity,
   writePersonDates,
@@ -47,29 +48,27 @@ const entity = (overrides: Partial<EntitySummary>): EntitySummary =>
   }) as EntitySummary;
 
 describe('editNameRows', () => {
-  it('gives a person one blank courtesy row and keeps an existing art name', () => {
+  it('lists only the names there are, grouped by type, several of one type included', () => {
     const rows = editNameRows(
       entity({
         nameEntries: [
           { text: '郭璞', lang: 'zh', type: 'primary' },
           { text: '景純', lang: 'zh', type: 'art' },
+          { text: '景纯', lang: 'zh', type: 'courtesy' },
+          { text: '景純', lang: 'zh', type: 'courtesy' },
         ],
       }),
     );
-    expect(rows.find((row) => row.type === 'courtesy')).toEqual({
-      type: 'courtesy',
-      text: '',
-      lang: null,
-    });
-    expect(rows.filter((row) => row.type === 'art')).toEqual([
-      { type: 'art', text: '景純', lang: 'zh' },
+    expect(rows.map((row) => [row.type, row.text])).toEqual([
+      ['courtesy', '景纯'],
+      ['courtesy', '景純'],
+      ['art', '景純'],
     ]);
-    expect(rows.filter((row) => row.type === 'courtesy')).toHaveLength(1);
   });
 
   it('does not offer a courtesy name on a place', () => {
-    const rows = editNameRows(entity({ kind: 'place' }));
-    expect(rows.map((row) => row.type)).toEqual(['translation', 'variant']);
+    expect(editNameRows(entity({ kind: 'place' }))).toEqual([]);
+    expect(editNameTypes('place')).toEqual(['translation', 'variant', 'unclassified']);
   });
 });
 
@@ -100,6 +99,26 @@ describe('writeTypedName', () => {
       fromText: '景純',
       toText: '景纯',
       nameType: 'courtesy',
+    });
+    expect(fake.sqliteAddName).not.toHaveBeenCalled();
+    expect(fake.sqliteRemoveTypedName).not.toHaveBeenCalled();
+  });
+
+  it('changes the type of one row only', async () => {
+    const fake = store();
+    await writeTypedName(
+      fake,
+      'person-51',
+      { type: 'art', text: '景純', lang: 'zh' },
+      { type: 'courtesy', text: '景純', lang: 'zh' },
+    );
+    expect(
+      (fake as unknown as { sqliteUpdateNames: jest.Mock }).sqliteUpdateNames,
+    ).toHaveBeenCalledWith({
+      entityId: 'person-51',
+      text: '景純',
+      nameType: 'art',
+      fromNameType: 'courtesy',
     });
     expect(fake.sqliteAddName).not.toHaveBeenCalled();
     expect(fake.sqliteRemoveTypedName).not.toHaveBeenCalled();
@@ -304,8 +323,8 @@ describe('repeatable rows', () => {
       'office',
     );
     expect(rows).toEqual([
-      { key: 'person_offices:1', text: '尚書令' },
-      { key: null, text: '' },
+      { key: 'person_offices:1', keys: ['person_offices:1'], text: '尚書令' },
+      { key: null, keys: [], text: '' },
     ]);
   });
 
@@ -331,8 +350,8 @@ describe('repeatable rows', () => {
         fake,
         'person-51',
         'office',
-        { key: 'person_offices:1', text: '中書令' },
-        { key: 'person_offices:1', text: '尚書令' },
+        { key: 'person_offices:1', keys: ['person_offices:1'], text: '中書令' },
+        { key: 'person_offices:1', keys: ['person_offices:1'], text: '尚書令' },
       ),
     ).toBe(true);
     expect(fake.sqliteRenamePersonLabel).toHaveBeenCalledWith({
@@ -345,9 +364,13 @@ describe('repeatable rows', () => {
 
   it('adds a row and records its key for undo', async () => {
     const fake = store();
-    const next: RepeatableRow = { key: null, text: '尚書' };
+    const next: RepeatableRow = { key: null, keys: [], text: '尚書' };
     expect(
-      await writeRepeatableRow(fake, 'person-51', 'office', next, { key: null, text: '' }),
+      await writeRepeatableRow(fake, 'person-51', 'office', next, {
+        key: null,
+        keys: [],
+        text: '',
+      }),
     ).toBe(true);
     expect(fake.sqliteAddPersonLabel).toHaveBeenCalledWith({
       entityId: 'person-51',
@@ -365,8 +388,8 @@ describe('repeatable rows', () => {
         fake,
         'person-51',
         'dynasty',
-        { key: null, text: '晉' },
-        { key: null, text: '' },
+        { key: null, keys: [], text: '晉' },
+        { key: null, keys: [], text: '' },
       ),
     ).rejects.toThrow(FieldInputError);
     fake.sqliteRenamePersonLabel.mockResolvedValue('duplicate');
@@ -375,16 +398,24 @@ describe('repeatable rows', () => {
         fake,
         'person-51',
         'dynasty',
-        { key: 'person_nationalities:1', text: '晉' },
-        { key: 'person_nationalities:1', text: '東晉' },
+        { key: 'person_nationalities:1', keys: ['person_nationalities:1'], text: '晉' },
+        { key: 'person_nationalities:1', keys: ['person_nationalities:1'], text: '東晉' },
       ),
     ).rejects.toThrow(FieldInputError);
   });
 
   it('undoing a cleared authority row restores it rather than adding a copy', async () => {
     const fake = store();
-    const original: RepeatableRow = { key: 'person_origins:4', text: '河東' };
-    const cleared: RepeatableRow = { key: 'person_origins:4', text: '' };
+    const original: RepeatableRow = {
+      key: 'person_origins:4',
+      keys: ['person_origins:4'],
+      text: '河東',
+    };
+    const cleared: RepeatableRow = {
+      key: 'person_origins:4',
+      keys: ['person_origins:4'],
+      text: '',
+    };
     await writeRepeatableRow(fake, 'person-51', 'origin', cleared, original);
     expect(fake.sqliteRemoveAssertion).toHaveBeenCalledWith('person-51', 'person_origins:4');
 
@@ -396,7 +427,11 @@ describe('repeatable rows', () => {
 
   it('undoing a cleared row of your own adds it back', async () => {
     const fake = store();
-    const original: RepeatableRow = { key: 'person_origins:5', text: '建康' };
+    const original: RepeatableRow = {
+      key: 'person_origins:5',
+      keys: ['person_origins:5'],
+      text: '建康',
+    };
     expect(
       await writeRepeatableRow(fake, 'person-51', 'origin', original, {
         key: 'person_origins:5',
@@ -409,5 +444,51 @@ describe('repeatable rows', () => {
       text: '建康',
     });
     expect(original.key).toBe('person_offices:9');
+  });
+});
+
+describe('a value stored more than once', () => {
+  const nationality = (key: string, source: string) => ({
+    key,
+    element: 'nationality',
+    value: '唐',
+    origin: 'authority' as const,
+    source,
+    status: 'active' as const,
+    ref: 'wikidata:Q9683',
+  });
+
+  it('is one row that holds every copy', () => {
+    const rows = repeatableRows(
+      entity({
+        assertions: [
+          nationality('person_nationalities:75', 'Norbert:dynasty:唐'),
+          nationality('person_nationalities:76', 'NORBERT'),
+        ],
+      }),
+      'dynasty',
+    );
+    expect(rows.map((row) => [row.text, row.keys])).toEqual([
+      ['唐', ['person_nationalities:75', 'person_nationalities:76']],
+      ['', []],
+    ]);
+  });
+
+  it('renames one copy, removes the others, and undo brings them back', async () => {
+    const fake = {
+      sqliteRenamePersonLabel: jest.fn().mockResolvedValue('renamed'),
+      sqliteRemoveAssertion: jest.fn().mockResolvedValue(true),
+      sqliteRestoreAssertion: jest.fn().mockResolvedValue(true),
+    };
+    const store = fake as unknown as EntityFieldStore;
+    const before: RepeatableRow = { key: 'a:1', keys: ['a:1', 'a:2'], text: '唐' };
+    const after: RepeatableRow = { key: 'a:1', keys: ['a:1'], text: '周' };
+
+    await writeRepeatableRow(store, 'person-51', 'dynasty', after, before);
+    expect(fake.sqliteRemoveAssertion.mock.calls).toEqual([['person-51', 'a:2']]);
+    expect(fake.sqliteRestoreAssertion).not.toHaveBeenCalled();
+
+    await writeRepeatableRow(store, 'person-51', 'dynasty', before, after);
+    expect(fake.sqliteRestoreAssertion.mock.calls).toEqual([['person-51', 'a:2']]);
   });
 });

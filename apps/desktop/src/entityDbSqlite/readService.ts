@@ -185,6 +185,13 @@ export interface EntitySqliteAddPersonLabelRequest {
   text: string;
 }
 
+export interface EntitySqliteSetRecordLinkRequest {
+  databasePath: string;
+  entityId: string;
+  keys: string[];
+  recordId: string | null;
+}
+
 export interface EntitySqliteRenamePersonLabelRequest {
   databasePath: string;
   entityId: string;
@@ -1186,4 +1193,14 @@ export async function importEntitySqliteXml(
 export async function closeEntitySqliteReadRepositories(): Promise<void> {
   await Promise.all(Array.from(repositories.values(), (repository) => repository.close()));
   repositories.clear();
+}
+
+export async function setEntitySqliteRecordLink(
+  request: EntitySqliteSetRecordLinkRequest,
+): Promise<boolean> {
+  return (await repositoryFor(request.databasePath)).setRecordLink(
+    request.entityId,
+    request.keys,
+    request.recordId,
+  );
 }

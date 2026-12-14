@@ -249,6 +249,12 @@ declare global {
     }) => Promise<
       { status: 'added'; key: string } | { status: 'duplicate' } | { status: 'invalid' }
     >;
+    entitySqliteSetRecordLink?: (request: {
+      databasePath: string;
+      entityId: string;
+      keys: string[];
+      recordId: string | null;
+    }) => Promise<boolean>;
     entitySqliteRenamePersonLabel?: (request: {
       databasePath: string;
       entityId: string;
@@ -281,10 +287,16 @@ declare global {
           | 'dropDuplicate'
           | 'dropNan'
           | 'dropInvalidFamilyGiven'
-          | 'dropUntyped';
+          | 'dropUntyped'
+          | 'mergeDynasty'
+          | 'mergeOrigin'
+          | 'linkOffice'
+          | 'linkNationality';
         entityId: string;
         text: string;
         rowId: number | null;
+        count?: number;
+        create?: boolean;
       }[]
     >;
     entitySqliteApplyAutoCleanPreview?: (request: {
@@ -295,10 +307,16 @@ declare global {
           | 'dropDuplicate'
           | 'dropNan'
           | 'dropInvalidFamilyGiven'
-          | 'dropUntyped';
+          | 'dropUntyped'
+          | 'mergeDynasty'
+          | 'mergeOrigin'
+          | 'linkOffice'
+          | 'linkNationality';
         entityId: string;
         text: string;
         rowId: number | null;
+        count?: number;
+        create?: boolean;
       }[];
     }) => Promise<number>;
     entitySqliteApplyConcordance?: (request: {

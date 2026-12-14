@@ -35,6 +35,7 @@ export interface EntityFieldStore {
     entityId: string;
     text: string;
     nameType?: string | null;
+    fromNameType?: string | null;
     language?: string | null;
   }): Promise<number>;
   sqliteSetUserDate(input: {
@@ -57,6 +58,16 @@ export interface EntityFieldStore {
     kind: RepeatableKind;
     text: string;
   }): Promise<{ status: 'added'; key: string } | { status: 'duplicate' } | { status: 'invalid' }>;
+  sqliteCreatePopulated(input: {
+    id: string;
+    kind: 'office' | 'org';
+    names: { text: string; language: string | null; isPrimary: boolean; origin: 'user' }[];
+  }): Promise<unknown>;
+  sqliteSetRecordLink(input: {
+    entityId: string;
+    keys: string[];
+    recordId: string | null;
+  }): Promise<boolean>;
   sqliteRenamePersonLabel(input: {
     entityId: string;
     key: string;
@@ -139,7 +150,7 @@ export async function writeSubtype(
 // Typed names
 // ---------------------------------------------------------------------------
 
-/** One name row in the edit form. An empty `text` is the blank row for a missing type. */
+/** One name row in the edit form. */
 export interface EditNameRow {
   type: NameTypeId | 'unclassified';
   text: string;
@@ -154,14 +165,24 @@ const OTHER_NAME_TYPES: NameTypeId[] = ['translation', 'variant'];
 const storedType = (type: EditNameRow['type']): string | null =>
   type === 'unclassified' ? null : type;
 
+const allowedTypes = (kind: EntitySummary['kind']): NameTypeId[] =>
+  kind === 'person' ? PERSON_NAME_TYPES : OTHER_NAME_TYPES;
+
 /**
- * The name rows the edit form shows. A person gets every type except the
- * heading's primary name and romanization. Other kinds get translation and
- * variant, matching the sidebar. A type with no name yet has one blank row.
- * A second name of a type that already has one stays as it is.
+ * The types a name row can be given. The primary name and romanization have
+ * their own fields. Other kinds than a person get translation and variant,
+ * matching the sidebar.
+ */
+export function editNameTypes(kind: EntitySummary['kind']): EditNameRow['type'][] {
+  return [...allowedTypes(kind), 'unclassified'];
+}
+
+/**
+ * The names the edit form lists, one row each, grouped by type. A type can
+ * have several. The blank row that adds a name is the form's own.
  */
 export function editNameRows(entity: EntitySummary): EditNameRow[] {
-  const allowed = entity.kind === 'person' ? PERSON_NAME_TYPES : OTHER_NAME_TYPES;
+  const allowed = allowedTypes(entity.kind);
   const rows: EditNameRow[] = [];
   for (const entry of entity.nameEntries) {
     const text = entry.text.trim();
@@ -180,15 +201,13 @@ export function editNameRows(entity: EntitySummary): EditNameRow[] {
       rows.push({ type: 'given', text: given, lang: null });
     }
   }
-  const order: EditNameRow['type'][] = [...allowed, 'unclassified'];
-  return order.flatMap((type) => {
-    const existing = rows.filter((row) => row.type === type);
-    if (existing.length > 0) return existing;
-    if (type === 'unclassified') return [];
-    return [{ type, text: '', lang: type === 'translation' ? '' : null }];
-  });
+  return editNameTypes(entity.kind).flatMap((type) => rows.filter((row) => row.type === type));
 }
 
+/**
+ * Add (empty `previous`), remove (empty `next`), or change one name: its
+ * letters, its type, or a translation's language.
+ */
 export async function writeTypedName(
   store: EntityFieldStore,
   entityId: string,
@@ -199,14 +218,18 @@ export async function writeTypedName(
   const previousText = trim(previous.text);
   const nextLang = next.lang?.trim() || null;
   const previousLang = previous.lang?.trim() || null;
-  if (nextText === previousText && nextLang === previousLang) return false;
+  const retyped = next.type !== previous.type;
+  if (nextText === previousText && nextLang === previousLang && !(retyped && nextText)) {
+    return false;
+  }
   if (next.type === 'translation' && nextText && !nextLang) {
     throw new FieldInputError('translation_needs_language');
   }
 
   const nameType = storedType(next.type);
-  if (!previousText && nextText) {
-    await store.sqliteAddName({
+  const previousType = storedType(previous.type);
+  const add = () =>
+    store.sqliteAddName({
       entityId,
       text: nextText,
       nameType,
@@ -214,11 +237,22 @@ export async function writeTypedName(
       nameRole: 'variant',
       origin: 'user',
     });
+  // Only this type's row: the same text may also be the primary name or another type.
+  const remove = () =>
+    store.sqliteRemoveTypedName({ entityId, text: previousText, nameType: previousType });
+
+  if (!previousText) {
+    await add();
     return true;
   }
-  if (previousText && !nextText) {
-    // Only this type's row: the same text may also be the primary name or another type.
-    await store.sqliteRemoveTypedName({ entityId, text: previousText, nameType });
+  if (!nextText) {
+    await remove();
+    return true;
+  }
+  // Translations are stored apart from names, so crossing over replaces the row.
+  if (retyped && (next.type === 'translation' || previous.type === 'translation')) {
+    await remove();
+    await add();
     return true;
   }
   if (previousText !== nextText) {
@@ -226,20 +260,23 @@ export async function writeTypedName(
       entityId,
       fromText: previousText,
       toText: nextText,
-      nameType,
+      nameType: previousType,
     });
     if (!renamed) {
-      await store.sqliteAddName({
-        entityId,
-        text: nextText,
-        nameType,
-        language: nextLang,
-        nameRole: 'variant',
-        origin: 'user',
-      });
+      await add();
+      return true;
     }
   }
-  if (nextLang !== previousLang) {
+  if (retyped) {
+    const changed = await store.sqliteUpdateNames({
+      entityId,
+      text: nextText,
+      nameType,
+      fromNameType: previousType,
+    });
+    // A 姓 or 名 shown from the record's own fields has no name row yet.
+    if (!changed) await add();
+  } else if (nextLang !== previousLang) {
     await store.sqliteUpdateNames({
       entityId,
       text: nextText,
@@ -424,10 +461,17 @@ export async function writeWorkDates(
 /** One list the person edit form edits a row at a time. */
 export type RepeatableKind = 'office' | 'dynasty' | 'origin';
 
-/** A stored row, or the blank row that adds one. A blank row has no key. */
+/**
+ * One value, or the blank row that adds one. `key` is the first stored row and
+ * `keys` every stored row with this text: two authorities, or one imported
+ * twice, are still one line. A blank row has no key.
+ */
 export interface RepeatableRow {
   key: string | null;
+  keys: string[];
   text: string;
+  /** For a role, the office record it is linked to. */
+  link?: string | null;
 }
 
 const REPEATABLE_ELEMENT: Record<RepeatableKind, string> = {
@@ -437,29 +481,41 @@ const REPEATABLE_ELEMENT: Record<RepeatableKind, string> = {
 };
 
 /**
- * Active rows of one list, then a blank row. Rejected rows stay out of the
- * form; the reading card is where an empty list disappears.
+ * The active values of one list, one row each, then a blank row. Rejected
+ * values stay out of the form.
  */
 export function repeatableRows(entity: EntitySummary, kind: RepeatableKind): RepeatableRow[] {
   const element = REPEATABLE_ELEMENT[kind];
-  const filled = entity.assertions
-    .filter(
-      (assertion) =>
-        assertion.element === element && assertion.status === 'active' && assertion.value.trim(),
-    )
-    .map((assertion) => ({ key: assertion.key, text: assertion.value.trim() }));
-  return [...filled, { key: null, text: '' }];
+  const byText = new Map<string, RepeatableRow>();
+  for (const assertion of entity.assertions) {
+    const text = assertion.value.trim();
+    if (assertion.element !== element || assertion.status !== 'active' || !text) continue;
+    const row = byText.get(text);
+    if (row) {
+      row.keys.push(assertion.key);
+      if (assertion.link) row.link ??= assertion.link;
+    } else {
+      byText.set(text, {
+        key: assertion.key,
+        keys: [assertion.key],
+        text,
+        ...(assertion.link ? { link: assertion.link } : {}),
+      });
+    }
+  }
+  return [...byText.values(), { key: null, keys: [], text: '' }];
 }
 
 /**
- * Add, rename, or clear one row. A rename keeps origin and source and clears
- * the row's links, which named the old text. Clearing uses the assertion
- * remove: a user's row is deleted, an authority's row is rejected.
+ * Add, rename, or clear one value, in every row that holds it. A rename keeps
+ * the first row, with its origin and source, clears its links (which named the
+ * old text), and removes the other copies. Clearing uses the assertion remove:
+ * a user's row is deleted, an authority's row is rejected.
  *
- * Undo calls this with the rows swapped, so `next` may be a row that was
- * cleared: an authority row is restored rather than added again as the
- * user's. When a row is added, its key is written into `next`, so undo and
- * redo act on that row.
+ * Undo calls this with the rows swapped, so `next` may be a value that was
+ * cleared, or one with more copies than `previous`: authority rows are
+ * restored rather than added again as the user's. When a value is added, its
+ * key is written into `next`, so undo and redo act on that row.
  */
 export async function writeRepeatableRow(
   store: EntityFieldStore,
@@ -471,23 +527,57 @@ export async function writeRepeatableRow(
   const nextText = trim(next.text);
   const previousText = trim(previous.text);
   if (nextText === previousText) return false;
+  const restore = async (keys: string[]) => {
+    let restored = false;
+    for (const key of keys) {
+      if (await store.sqliteRestoreAssertion(entityId, key)) restored = true;
+    }
+    return restored;
+  };
+  const remove = async (keys: string[]) => {
+    let removed = false;
+    for (const key of keys) {
+      if (await store.sqliteRemoveAssertion(entityId, key)) removed = true;
+    }
+    return removed;
+  };
+
   if (!previousText && nextText) {
-    if (next.key && (await store.sqliteRestoreAssertion(entityId, next.key))) return true;
+    if (await restore(next.keys)) return true;
     const added = await store.sqliteAddPersonLabel({ entityId, kind, text: nextText });
     if (added.status === 'duplicate') throw new FieldInputError('already_listed');
     if (added.status !== 'added') return false;
     next.key = added.key;
+    next.keys = [added.key];
     return true;
   }
   if (!previous.key) return false;
-  if (!nextText) return store.sqliteRemoveAssertion(entityId, previous.key);
+  if (!nextText) return remove(previous.keys);
   const renamed = await store.sqliteRenamePersonLabel({
     entityId,
     key: previous.key,
     text: nextText,
   });
   if (renamed === 'duplicate') throw new FieldInputError('already_listed');
-  return renamed === 'renamed';
+  if (renamed !== 'renamed') return false;
+  // A rename clears the link; undoing one brings it back.
+  if (next.link) {
+    await store.sqliteSetRecordLink({ entityId, keys: [previous.key], recordId: next.link });
+  }
+  await remove(previous.keys.filter((key) => key !== previous.key && !next.keys.includes(key)));
+  await restore(next.keys.filter((key) => !previous.keys.includes(key)));
+  return true;
+}
+
+/** Link a role (every copy of it) to an office record, or unlink it with null. */
+export async function writeRecordLink(
+  store: EntityFieldStore,
+  entityId: string,
+  next: RepeatableRow,
+  previous: RepeatableRow,
+): Promise<boolean> {
+  if ((next.link ?? null) === (previous.link ?? null) || previous.keys.length === 0) return false;
+  return store.sqliteSetRecordLink({ entityId, keys: previous.keys, recordId: next.link ?? null });
 }
 
 // ---------------------------------------------------------------------------

@@ -66,15 +66,22 @@ export const EntityReviewSection = memo(function EntityReviewSection({
   dateFormat,
   busy,
   onReview,
+  shownElsewhere,
 }: {
   entity: EntitySummary;
   dateFormat: ReadingDateFormat;
   busy: boolean;
   onReview: (action: ReviewAction, row: ReviewRow) => void;
+  /** Waiting values that already have accept and reject next to them. */
+  shownElsewhere?: ReadonlySet<string>;
 }) {
   const { t } = useTranslation();
   const [showRejected, setShowRejected] = useState(false);
-  const { pending, rejected } = useMemo(() => reviewRows(entity), [entity]);
+  const groups = useMemo(() => reviewRows(entity), [entity]);
+  const rejected = groups.rejected;
+  const pending = shownElsewhere
+    ? groups.pending.filter((row) => !shownElsewhere.has(row.id))
+    : groups.pending;
   const nameLang = useMemo(() => {
     const byText = new Map<string, string>();
     for (const entry of entity.nameEntries) {

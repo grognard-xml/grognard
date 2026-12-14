@@ -20,17 +20,66 @@ export type SqliteValueStatus = 'active' | 'rejected' | 'withdrawn';
 
 /** One row Auto-clean would change. The preview lists these and does not write. */
 export type AutoCleanPreviewAction =
-  'promoteRomanization' | 'dropDuplicate' | 'dropNan' | 'dropInvalidFamilyGiven' | 'dropUntyped';
+  | 'promoteRomanization'
+  | 'dropDuplicate'
+  | 'dropNan'
+  | 'dropInvalidFamilyGiven'
+  | 'dropUntyped'
+  | 'mergeDynasty'
+  | 'mergeOrigin'
+  | 'linkOffice'
+  | 'linkNationality';
+
+const PERSON_LABEL_MERGES = [
+  { table: 'person_nationalities', action: 'mergeDynasty', link: 'nationality_entity_id' },
+  { table: 'person_origins', action: 'mergeOrigin', link: 'NULL' },
+] as const;
+
+/**
+ * Dynasty values arrive with their source written as the authority's name
+ * (`NORBERT`) or as its dynasty id (`Norbert:dynasty:唐`). Both mean the
+ * authority; a source like `cbdb:1234`, which names a record, is left alone.
+ */
+function personSourceName(source: string): string {
+  return source
+    .trim()
+    .replace(/^(cbdb|dila|norbert|wikidata):dynasty:.*$/i, (_all, name: string) =>
+      name.toUpperCase(),
+    );
+}
+
+/**
+ * Whether a row's reference says no more than its label: none, or a dynasty id
+ * spelled with the name (`Norbert:dynasty:晉`, where `Norbert:dynasty:51` is
+ * the same dynasty by number).
+ */
+function isNameReference(reference: string | null, label: string): boolean {
+  if (!reference) return true;
+  return /^(?:cbdb|dila|norbert):dynasty:(.*)$/i.exec(reference.trim())?.[1] === label;
+}
+
+interface NationalityNameRow {
+  label: string;
+  reference: string | null;
+  source: string | null;
+}
+
+const nationalityName = (row: NationalityNameRow): string =>
+  canonicalNationalityLabel(row.source, row.reference, row.label).trim();
 
 export interface AutoCleanPreviewItem {
   action: AutoCleanPreviewAction;
   entityId: string;
   text: string;
   /**
-   * The `entity_names` row this changes. Null only for a person whose stored
+   * The row this changes: in `entity_names`, or for a merge, in the dynasty or
+   * origin table. Null only for a person whose stored
    * family and given names are `n` + `an` with no name row to drop.
    */
   rowId: number | null;
+  /** `linkNationality` only: how many people, and whether the record is new. */
+  count?: number;
+  create?: boolean;
 }
 
 export interface SqliteEntity {
@@ -113,6 +162,8 @@ export interface SqliteEntityCandidateRecord {
 }
 
 export interface SqliteEntityAssertion {
+  /** For a role, the office record it is linked to. */
+  link?: string | null;
   key: string;
   element: string;
   value: string;
@@ -249,6 +300,12 @@ export interface UpdateNamesByTextInput {
   entityId: string;
   text: string;
   nameType?: string | null;
+  /**
+   * Retype one row: only active names stored under this type are changed, never
+   * the primary name or the same text under another type. Null is a name with
+   * no type. Translations are a separate table and are not covered.
+   */
+  fromNameType?: string | null;
   language?: string | null;
   now?: string;
 }
@@ -777,6 +834,7 @@ function assemblePanelSummary(
       key: `person_nationalities:${row.id}`,
       element: 'nationality',
       value: String(row.label),
+      link: (row.nationality_entity_id as string | null) ?? null,
       origin: row.origin as SqliteValueOrigin,
       source: (row.source as string | null) ?? null,
       status: row.status as SqliteValueStatus,
@@ -798,6 +856,7 @@ function assemblePanelSummary(
     addAssertion({
       key: `person_offices:${row.id}`,
       element: 'affiliation',
+      link: (row.office_id as string | null) ?? null,
       value: String(row.office_label),
       origin: row.origin as SqliteValueOrigin,
       source: (row.source as string | null) ?? null,
@@ -1907,6 +1966,24 @@ export class EntitySqliteRepository {
           keepCacheSources.add(key);
         }
 
+        if (keeper.kind === 'org') {
+          await this.activeBackend.run(
+            `UPDATE person_nationalities SET nationality_entity_id = ?, updated_at = ?
+               WHERE nationality_entity_id = ?`,
+            [keepId, now, dropId],
+          );
+        }
+
+        if (keeper.kind === 'office') {
+          await this.activeBackend.run(
+            `UPDATE person_offices
+               SET office_id = ?, reference = CASE WHEN reference = ? THEN ? ELSE reference END,
+                   updated_at = ?
+               WHERE office_id = ?`,
+            [keepId, `#${dropId}`, `#${keepId}`, now, dropId],
+          );
+        }
+
         await this.activeBackend.run(
           `UPDATE entities
              SET deleted_at = ?, updated_at = ?, revision = revision + 1
@@ -1990,7 +2067,7 @@ export class EntitySqliteRepository {
           [id],
         )) as Record<string, unknown>[],
         nationalityRows: (await this.activeBackend.all(
-          `SELECT id, label, reference, origin, source, status
+          `SELECT id, nationality_entity_id, label, reference, origin, source, status
              FROM person_nationalities WHERE person_id = ? ORDER BY id`,
           [id],
         )) as Record<string, unknown>[],
@@ -2000,7 +2077,7 @@ export class EntitySqliteRepository {
           [id],
         )) as Record<string, unknown>[],
         officeRows: (await this.activeBackend.all(
-          `SELECT id, office_label, reference, origin, source, status
+          `SELECT id, office_id, office_label, reference, origin, source, status
              FROM person_offices WHERE person_id = ? ORDER BY id`,
           [id],
         )) as Record<string, unknown>[],
@@ -2126,7 +2203,8 @@ export class EntitySqliteRepository {
       'entity_id',
     );
     const nationalityByPerson = groupRowsByKey(
-      (await this.activeBackend.all(`SELECT id, person_id, label, reference, origin, source, status
+      (await this.activeBackend
+        .all(`SELECT id, person_id, nationality_entity_id, label, reference, origin, source, status
            FROM person_nationalities ORDER BY id`)) as Record<string, unknown>[],
       'person_id',
     );
@@ -2137,7 +2215,7 @@ export class EntitySqliteRepository {
     );
     const officeByPerson = groupRowsByKey(
       (await this.activeBackend
-        .all(`SELECT id, person_id, office_label, reference, origin, source, status
+        .all(`SELECT id, person_id, office_id, office_label, reference, origin, source, status
            FROM person_offices ORDER BY id`)) as Record<string, unknown>[],
       'person_id',
     );
@@ -2829,12 +2907,19 @@ export class EntitySqliteRepository {
     const now = input.now ?? nowIso();
     const nameType =
       input.nameType === undefined ? undefined : normalizePersonNameType(input.nameType);
+    const only =
+      input.fromNameType === undefined
+        ? null
+        : this.typedNameClause(normalizePersonNameType(input.fromNameType));
+    if (only && nameType === 'translation') return 0;
     return this.transaction(async () => {
-      const existingTranslations = (await this.activeBackend.all(
-        `SELECT id, language FROM entity_translations
-           WHERE entity_id = ? AND text = ? AND status = 'active'`,
-        [input.entityId, text],
-      )) as { id: number; language: string }[];
+      const existingTranslations = only
+        ? []
+        : ((await this.activeBackend.all(
+            `SELECT id, language FROM entity_translations
+               WHERE entity_id = ? AND text = ? AND status = 'active'`,
+            [input.entityId, text],
+          )) as { id: number; language: string }[]);
 
       // Target is (or becomes) a vernacular gloss → entity_translations.
       if (
@@ -2892,8 +2977,8 @@ export class EntitySqliteRepository {
 
       const existing = (await this.activeBackend.all(
         `SELECT id, name_type, language FROM entity_names
-           WHERE entity_id = ? AND text = ? AND status = 'active'`,
-        [input.entityId, text],
+           WHERE entity_id = ? AND text = ? AND status = 'active'${only ? ` AND ${only.sql}` : ''}`,
+        [input.entityId, text, ...(only?.params ?? [])],
       )) as {
         id: number;
         name_type: string | null;
@@ -2904,7 +2989,7 @@ export class EntitySqliteRepository {
         // Classify-from-mention (Attributes panel): insert any typed name that
         // isn't already on the entity. Clearing (null) with no row is a no-op.
         // Matches legacy XML setNameType → addEntityName.
-        if (!nameType) return 0;
+        if (only || !nameType) return 0;
         const nameRole =
           nameType === 'family' || nameType === 'given'
             ? nameType
@@ -3542,14 +3627,7 @@ export class EntitySqliteRepository {
         [input.entityId, label],
       );
       if (exists) return false;
-      const officeId = input.ref?.replace(/^#/, '').trim() || null;
-      const officeExists =
-        officeId &&
-        (await this.activeBackend.get("SELECT 1 FROM entities WHERE id = ? AND kind = 'office'", [
-          officeId,
-        ]))
-          ? officeId
-          : null;
+      const officeExists = await this.officeForReference(input.ref, input.source, label);
       await this.activeBackend.run(
         `INSERT INTO person_offices
              (person_id, office_id, office_label, reference, origin, source, status, created_at, updated_at)
@@ -3616,6 +3694,280 @@ export class EntitySqliteRepository {
       await this.bumpEntity(entityId, now);
       return 'renamed';
     });
+  }
+
+  /**
+   * The office record a role's stored reference names, or null. A reference to
+   * a record's own id is taken as it is. A Norbert or CBDB number counts only
+   * when the office it leads to also has the role's text among its names.
+   */
+  private async officeForReference(
+    reference: string | null | undefined,
+    source: string | null | undefined,
+    label: string,
+  ): Promise<string | null> {
+    const ref = reference?.replace(/^#/, '').trim();
+    if (!ref) return null;
+    const local = (await this.activeBackend.get(
+      "SELECT id FROM entities WHERE id = ? AND kind = 'office' AND deleted_at IS NULL",
+      [ref],
+    )) as { id: string } | undefined;
+    if (local) return local.id;
+
+    const norbert = /^office-norbert-(\d+)$/i.exec(ref)?.[1];
+    const cbdb = /^\d+$/.test(ref) && /^cbdb\b/i.test(source?.trim() ?? '') ? ref : null;
+    const authority = norbert
+      ? { type: 'NORBERT', value: `office-${norbert}` }
+      : cbdb
+        ? { type: 'CBDB', value: cbdb }
+        : null;
+    if (!authority) return null;
+    const match = (await this.activeBackend.get(
+      `SELECT e.id FROM entity_authorities a
+         JOIN entities e ON e.id = a.entity_id AND e.kind = 'office' AND e.deleted_at IS NULL
+         WHERE a.authority_type = ? AND a.authority_value = ? AND a.status = 'active'
+           AND EXISTS (SELECT 1 FROM entity_names n
+                        WHERE n.entity_id = e.id AND n.status = 'active' AND n.text = ?)
+         LIMIT 1`,
+      [authority.type, authority.value, label],
+    )) as { id: string } | undefined;
+    return match?.id ?? null;
+  }
+
+  /**
+   * Link roles of one person to an office record, or nationalities to an
+   * organisation record, or unlink them. A role's link is also written as its
+   * reference, so it survives an XML export, and unlinking clears it. A
+   * nationality's reference names the dynasty, so it is left alone; an
+   * unlinking is remembered instead. Either way Auto-clean does not propose
+   * the link again.
+   */
+  async setRecordLink(
+    entityId: string,
+    keys: readonly string[],
+    recordId: string | null,
+    now = nowIso(),
+  ): Promise<boolean> {
+    return this.transaction(async () => {
+      const kind = recordId ? (await this.getEntity(recordId))?.kind : null;
+      let changed = 0;
+      for (const key of keys) {
+        const parsed = parseAssertionKey(key);
+        if (!parsed || parsed.kind !== 'row') continue;
+        if (parsed.table === 'person_offices') {
+          if (recordId && kind !== 'office') continue;
+          const result = await this.activeBackend.run(
+            `UPDATE person_offices SET office_id = ?, reference = ?, updated_at = ?
+               WHERE id = ? AND person_id = ? AND status = 'active'`,
+            [recordId, recordId ? `#${recordId}` : null, now, parsed.rowId, entityId],
+          );
+          changed += Number(result.changes);
+        } else if (parsed.table === 'person_nationalities') {
+          if (recordId && kind !== 'org') continue;
+          const row = (await this.activeBackend.get(
+            `SELECT label, reference, source FROM person_nationalities
+               WHERE id = ? AND person_id = ? AND status = 'active'`,
+            [parsed.rowId, entityId],
+          )) as NationalityNameRow | undefined;
+          if (!row) continue;
+          await this.activeBackend.run(
+            'UPDATE person_nationalities SET nationality_entity_id = ?, updated_at = ? WHERE id = ?',
+            [recordId, now, parsed.rowId],
+          );
+          const label = nationalityName(row);
+          await this.activeBackend.run(
+            `DELETE FROM entity_decisions
+               WHERE entity_id = ? AND decision_type = 'nationality-unlinked' AND payload_json = ?`,
+            [entityId, label],
+          );
+          if (!recordId) {
+            await this.activeBackend.run(
+              `INSERT INTO entity_decisions
+                   (entity_id, decision_type, payload_json, origin, created_at)
+                 VALUES (?, 'nationality-unlinked', ?, 'user', ?)`,
+              [entityId, label, now],
+            );
+          }
+          changed += 1;
+        }
+      }
+      if (changed > 0) await this.bumpEntity(entityId, now);
+      return changed > 0;
+    });
+  }
+
+  /** Organisation records that have this name. */
+  private async orgsNamed(name: string): Promise<string[]> {
+    const rows = (await this.activeBackend.all(
+      `SELECT DISTINCT e.id FROM entity_names n
+         JOIN entities e ON e.id = n.entity_id AND e.kind = 'org' AND e.deleted_at IS NULL
+         WHERE n.status = 'active' AND n.text = ? COLLATE NOCASE AND n.text = ?`,
+      [name, name],
+    )) as { id: string }[];
+    return rows.map((row) => row.id);
+  }
+
+  /** The one organisation record an imported nationality is linked to, if any. */
+  private async orgForImport(entityId: string, row: NationalityNameRow): Promise<string | null> {
+    const name = nationalityName(row);
+    const orgs = await this.orgsNamed(name);
+    if (orgs.length !== 1) return null;
+    const unlinked = await this.activeBackend.get(
+      `SELECT 1 FROM entity_decisions
+         WHERE entity_id = ? AND decision_type = 'nationality-unlinked' AND payload_json = ?`,
+      [entityId, name],
+    );
+    return unlinked ? null : orgs[0]!;
+  }
+
+  /** Active nationalities with no link, by the name the record card shows. */
+  private async unlinkedNationalities() {
+    const rows = (await this.activeBackend.all(
+      `SELECT p.id, p.person_id AS entityId, p.label, p.reference, p.source
+         FROM person_nationalities p
+         JOIN entities e ON e.id = p.person_id AND e.deleted_at IS NULL
+         LEFT JOIN entities o ON o.id = p.nationality_entity_id AND o.deleted_at IS NULL
+         WHERE p.status = 'active' AND o.id IS NULL
+         ORDER BY p.id`,
+    )) as (NationalityNameRow & { id: number; entityId: string })[];
+    const refused = new Set(
+      (
+        (await this.activeBackend.all(
+          `SELECT entity_id AS entityId, payload_json AS label FROM entity_decisions
+             WHERE decision_type = 'nationality-unlinked'`,
+        )) as { entityId: string; label: string }[]
+      ).map((row) => `${row.entityId}\0${row.label}`),
+    );
+    const byName = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const name = nationalityName(row);
+      if (!name || refused.has(`${row.entityId}\0${name}`)) continue;
+      const group = byName.get(name);
+      if (group) group.push(row);
+      else byName.set(name, [row]);
+    }
+    return byName;
+  }
+
+  /**
+   * One line for each nationality name with unlinked rows. A name that two
+   * organisation records share is left out: the user has to choose.
+   */
+  private async linkableNationalities(): Promise<AutoCleanPreviewItem[]> {
+    const items: AutoCleanPreviewItem[] = [];
+    for (const [name, rows] of await this.unlinkedNationalities()) {
+      const orgs = await this.orgsNamed(name);
+      if (orgs.length > 1) continue;
+      items.push({
+        action: 'linkNationality',
+        entityId: rows[0]!.entityId,
+        text: name,
+        rowId: null,
+        count: new Set(rows.map((row) => row.entityId)).size,
+        create: orgs.length === 0,
+      });
+    }
+    return items.sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
+  }
+
+  /**
+   * Make an organisation record named after a nationality, in the language of
+   * the first such person's primary name.
+   */
+  private async createNationalityOrg(name: string, personId: string, now: string): Promise<string> {
+    const id = `org-${crypto.randomUUID()}`;
+    const person = (await this.activeBackend.get(
+      `SELECT language FROM entity_names
+         WHERE entity_id = ? AND status = 'active' ORDER BY is_primary DESC, id LIMIT 1`,
+      [personId],
+    )) as { language: string | null } | undefined;
+    await this.activeBackend.run(
+      `INSERT INTO entities (id, kind, created_at, updated_at) VALUES (?, 'org', ?, ?)`,
+      [id, now, now],
+    );
+    await this.activeBackend.run('INSERT INTO organizations (entity_id) VALUES (?)', [id]);
+    await this.activeBackend.run(
+      `INSERT INTO entity_names
+           (entity_id, text, name_type, language, is_primary, origin, status, created_at, updated_at)
+         VALUES (?, ?, 'primary', ?, 1, 'user', 'active', ?, ?)`,
+      [id, name, person?.language ?? null, now, now],
+    );
+    return id;
+  }
+
+  /**
+   * Apply {@link linkableNationalities} lines: link every unlinked row of each
+   * name to its organisation record, making the record if there is none.
+   * Returns the people changed for each line.
+   */
+  private async linkNationalities(
+    names: readonly string[],
+    now: string,
+  ): Promise<{ written: number; people: Set<string> }> {
+    const people = new Set<string>();
+    let written = 0;
+    if (names.length === 0) return { written, people };
+    const byName = await this.unlinkedNationalities();
+    for (const name of names) {
+      const rows = byName.get(name);
+      if (!rows) continue;
+      const orgs = await this.orgsNamed(name);
+      if (orgs.length > 1) continue;
+      const orgId = orgs[0] ?? (await this.createNationalityOrg(name, rows[0]!.entityId, now));
+      for (const row of rows) {
+        await this.activeBackend.run(
+          'UPDATE person_nationalities SET nationality_entity_id = ?, updated_at = ? WHERE id = ?',
+          [orgId, now, row.id],
+        );
+        people.add(row.entityId);
+      }
+      written += 1;
+    }
+    return { written, people };
+  }
+
+  /** Unlinked roles whose stored reference names an office record. */
+  private async linkableOffices(): Promise<AutoCleanPreviewItem[]> {
+    const rows = (await this.activeBackend.all(
+      `SELECT id, person_id AS entityId, office_label AS label, reference, source
+         FROM person_offices
+         WHERE status = 'active' AND office_id IS NULL AND reference IS NOT NULL
+         ORDER BY id`,
+    )) as {
+      id: number;
+      entityId: string;
+      label: string;
+      reference: string;
+      source: string | null;
+    }[];
+    const items: AutoCleanPreviewItem[] = [];
+    for (const row of rows) {
+      if (await this.officeForReference(row.reference, row.source, row.label)) {
+        items.push({
+          action: 'linkOffice',
+          entityId: row.entityId,
+          text: row.label,
+          rowId: row.id,
+        });
+      }
+    }
+    return items;
+  }
+
+  /** Apply one {@link linkableOffices} line, if the role is still unlinked. */
+  private async linkOfficeRow(entityId: string, rowId: number, now: string): Promise<boolean> {
+    const row = (await this.activeBackend.get(
+      `SELECT office_label AS label, reference, source FROM person_offices
+         WHERE id = ? AND person_id = ? AND status = 'active' AND office_id IS NULL`,
+      [rowId, entityId],
+    )) as { label: string; reference: string | null; source: string | null } | undefined;
+    const officeId = row && (await this.officeForReference(row.reference, row.source, row.label));
+    if (!officeId) return false;
+    await this.activeBackend.run(
+      'UPDATE person_offices SET office_id = ?, updated_at = ? WHERE id = ?',
+      [officeId, now, rowId],
+    );
+    return true;
   }
 
   /**
@@ -4597,12 +4949,109 @@ export class EntitySqliteRepository {
         rowId: row.id,
       });
     }
-    return [...promotions, ...items];
+    return [
+      ...promotions,
+      ...items,
+      ...(await this.duplicatePersonLabels()),
+      ...(await this.linkableOffices()),
+      ...(await this.linkableNationalities()),
+    ];
+  }
+
+  /**
+   * Dynasties and places of origin one authority wrote twice for a person:
+   * same text, same source, and no two references that could mean different
+   * dynasties or places. One row is kept, the
+   * user's or accepted one first, and the rest are listed. The same value from
+   * two authorities is not a duplicate: each can be unlinked on its own.
+   */
+  private async duplicatePersonLabels(): Promise<AutoCleanPreviewItem[]> {
+    const items: AutoCleanPreviewItem[] = [];
+    const rank: Record<string, number> = { user: 0, authority: 1, xml: 2 };
+    for (const { table, action, link } of PERSON_LABEL_MERGES) {
+      const rows = (await this.activeBackend.all(
+        `SELECT id, person_id AS entityId, label, reference, origin, source, ${link} AS linked
+           FROM ${table} WHERE status = 'active' ORDER BY id`,
+      )) as {
+        id: number;
+        entityId: string;
+        label: string;
+        reference: string | null;
+        origin: string;
+        source: string | null;
+        linked: string | null;
+      }[];
+      const groups = new Map<string, typeof rows>();
+      for (const row of rows) {
+        const source = personSourceName(row.source ?? '').toUpperCase();
+        const key = `${row.entityId}\0${row.label}\0${source}`;
+        const group = groups.get(key);
+        if (group) group.push(row);
+        else groups.set(key, [row]);
+      }
+      for (const group of groups.values()) {
+        if (group.length < 2) continue;
+        const references = group
+          .filter((row) => !isNameReference(row.reference, row.label))
+          .map((row) => row.reference);
+        if (new Set(references).size > 1) continue;
+        group.sort(
+          (a, b) =>
+            (rank[a.origin] ?? 3) - (rank[b.origin] ?? 3) ||
+            Number(!a.linked) - Number(!b.linked) ||
+            Number(isNameReference(a.reference, a.label)) -
+              Number(isNameReference(b.reference, b.label)) ||
+            a.id - b.id,
+        );
+        for (const extra of group.slice(1)) {
+          items.push({ action, entityId: extra.entityId, text: extra.label, rowId: extra.id });
+        }
+      }
+    }
+    return items;
+  }
+
+  /**
+   * Delete one duplicate listed by {@link duplicatePersonLabels}, if it is
+   * still there and another row still holds the value. The row that stays gets
+   * the authority's plain name as its source.
+   */
+  private async mergePersonLabel(
+    table: 'person_nationalities' | 'person_origins',
+    entityId: string,
+    rowId: number,
+    now: string,
+  ): Promise<boolean> {
+    const rows = (await this.activeBackend.all(
+      `SELECT id, label, origin, source FROM ${table} WHERE person_id = ? AND status = 'active'`,
+      [entityId],
+    )) as { id: number; label: string; origin: string; source: string | null }[];
+    const extra = rows.find((row) => row.id === rowId);
+    if (!extra) return false;
+    const sourceOf = (row: { source: string | null }) =>
+      personSourceName(row.source ?? '').toUpperCase();
+    const kept = rows.filter(
+      (row) => row.id !== rowId && row.label === extra.label && sourceOf(row) === sourceOf(extra),
+    );
+    // A row accepted since the preview is not thrown away for one that was not.
+    if (kept.length === 0) return false;
+    if (extra.origin === 'user' && !kept.some((row) => row.origin === 'user')) return false;
+    await this.activeBackend.run(`DELETE FROM ${table} WHERE id = ?`, [rowId]);
+    for (const row of kept) {
+      if (row.source && personSourceName(row.source) !== row.source) {
+        await this.activeBackend.run(
+          `UPDATE ${table} SET source = ?, updated_at = ? WHERE id = ?`,
+          [personSourceName(row.source), now, row.id],
+        );
+      }
+    }
+    return true;
   }
 
   /**
    * Write the Auto-clean rows the user kept from {@link previewAutoCleanNames},
-   * and nothing else. Each change is the one {@link autoCleanNames} makes: a
+   * and nothing else. A merge deletes the extra dynasty or origin row. Each
+   * name change is the one {@link autoCleanNames} makes: a
    * user's row is deleted, an imported row is rejected (a duplicate withdrawn)
    * with a tombstone. A row that changed since the preview (no longer active,
    * or moved to another record) is skipped. Returns how many rows were written.
@@ -4611,7 +5060,13 @@ export class EntitySqliteRepository {
     items: readonly AutoCleanPreviewItem[],
     now = nowIso(),
   ): Promise<number> {
-    const reasons: Record<Exclude<AutoCleanPreviewAction, 'promoteRomanization'>, string> = {
+    const reasons: Record<
+      Exclude<
+        AutoCleanPreviewAction,
+        'promoteRomanization' | 'mergeDynasty' | 'mergeOrigin' | 'linkOffice' | 'linkNationality'
+      >,
+      string
+    > = {
       dropDuplicate: 'auto-clean-duplicate',
       dropNan: 'auto-clean-nan',
       dropInvalidFamilyGiven: 'auto-clean-invalid-family-given',
@@ -4624,6 +5079,21 @@ export class EntitySqliteRepository {
       for (const item of items) {
         if (item.action === 'dropInvalidFamilyGiven') invalidPairs.add(item.entityId);
         if (item.rowId == null) continue;
+        if (item.action === 'linkOffice') {
+          if (await this.linkOfficeRow(item.entityId, item.rowId, now)) {
+            touched.add(item.entityId);
+            written += 1;
+          }
+          continue;
+        }
+        const merge = PERSON_LABEL_MERGES.find((entry) => entry.action === item.action);
+        if (merge) {
+          if (await this.mergePersonLabel(merge.table, item.entityId, item.rowId, now)) {
+            touched.add(item.entityId);
+            written += 1;
+          }
+          continue;
+        }
         const row = (await this.activeBackend.get(
           `SELECT entity_id AS entityId, origin, status FROM entity_names WHERE id = ?`,
           [item.rowId],
@@ -4646,7 +5116,7 @@ export class EntitySqliteRepository {
             `INSERT OR IGNORE INTO entity_tombstones
                  (entity_id, table_name, row_id, reason, created_at)
                VALUES (?, 'entity_names', ?, ?, ?)`,
-            [item.entityId, item.rowId, reasons[item.action], now],
+            [item.entityId, item.rowId, reasons[item.action as keyof typeof reasons], now],
           );
         }
         written += 1;
@@ -4665,6 +5135,12 @@ export class EntitySqliteRepository {
         if (!touched.has(entityId)) written += 1;
         touched.add(entityId);
       }
+      const linked = await this.linkNationalities(
+        items.filter((item) => item.action === 'linkNationality').map((item) => item.text),
+        now,
+      );
+      written += linked.written;
+      for (const entityId of linked.people) touched.add(entityId);
       for (const entityId of touched) await this.bumpEntity(entityId, now);
       return written;
     });
@@ -5608,21 +6084,36 @@ export class EntitySqliteRepository {
       for (const value of patch.nationalities ?? []) {
         const label = value.label.trim();
         if (!label) continue;
-        const source = value.source.trim().toUpperCase();
+        const source = personSourceName(value.source).toUpperCase();
         const identity = (value.ref?.trim() || label).trim();
-        const exists = await this.activeBackend.get(
-          `SELECT 1 FROM person_nationalities
+        const ref = value.ref?.trim() || null;
+        // Rows written before sources were normalised still hold the dynasty id.
+        const stored = (await this.activeBackend.all(
+          `SELECT label, reference FROM person_nationalities
              WHERE person_id = ?
-               AND UPPER(COALESCE(source, '')) = ?
-               AND COALESCE(reference, label) = ?`,
-          [patch.entityId, source, identity],
+               AND (UPPER(COALESCE(source, '')) = ? OR UPPER(COALESCE(source, '')) LIKE ?)`,
+          [patch.entityId, source, `${source}:DYNASTY:%`],
+        )) as { label: string; reference: string | null }[];
+        const exists = stored.some(
+          (row) =>
+            (row.reference ?? row.label) === identity ||
+            (row.label === label &&
+              (isNameReference(row.reference, label) || isNameReference(ref, label))),
         );
         if (exists) continue;
         await this.activeBackend.run(
           `INSERT INTO person_nationalities
-               (person_id, label, reference, origin, source, status, created_at, updated_at)
-             VALUES (?, ?, ?, 'authority', ?, 'active', ?, ?)`,
-          [patch.entityId, label, value.ref?.trim() || null, source, now, now],
+               (person_id, nationality_entity_id, label, reference, origin, source, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'authority', ?, 'active', ?, ?)`,
+          [
+            patch.entityId,
+            await this.orgForImport(patch.entityId, { label, reference: ref, source }),
+            label,
+            ref,
+            source,
+            now,
+            now,
+          ],
         );
         changed = true;
       }
@@ -5666,18 +6157,12 @@ export class EntitySqliteRepository {
           `SELECT 1 FROM person_offices
              WHERE person_id = ?
                AND UPPER(COALESCE(source, '')) = ?
-               AND COALESCE(reference, office_label) = ?`,
-          [patch.entityId, source, identity],
+               AND (COALESCE(reference, office_label) = ?
+                    OR (office_label = ? AND (office_id IS NOT NULL OR reference IS NULL)))`,
+          [patch.entityId, source, identity, label],
         );
         if (exists) continue;
-        const officeId = office.ref?.replace(/^#/, '').trim() || null;
-        const officeExists =
-          officeId &&
-          (await this.activeBackend.get("SELECT 1 FROM entities WHERE id = ? AND kind = 'office'", [
-            officeId,
-          ]))
-            ? officeId
-            : null;
+        const officeExists = await this.officeForReference(office.ref, source, label);
         await this.activeBackend.run(
           `INSERT INTO person_offices
                (person_id, office_id, office_label, reference, origin, source, status, created_at, updated_at)
@@ -5829,7 +6314,17 @@ export class EntitySqliteRepository {
         `INSERT INTO ${table}
              (person_id, label, reference, origin, source, status, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
-        [input.entityId, label, input.ref ?? null, origin, input.source ?? null, now, now],
+        [
+          input.entityId,
+          label,
+          input.ref ?? null,
+          origin,
+          table === 'person_nationalities' && input.source
+            ? personSourceName(input.source)
+            : (input.source ?? null),
+          now,
+          now,
+        ],
       );
       await this.bumpEntity(input.entityId, now);
       return true;
@@ -6002,9 +6497,21 @@ export class EntitySqliteRepository {
           continue;
         await this.activeBackend.run(
           `INSERT INTO person_nationalities
-               (person_id, label, reference, origin, source, status, created_at, updated_at)
-             VALUES (?, ?, ?, 'xml', ?, 'active', ?, ?)`,
-          [wrapper.entityId, item.label, item.ref, wrapper.source, now, now],
+               (person_id, nationality_entity_id, label, reference, origin, source, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'xml', ?, 'active', ?, ?)`,
+          [
+            wrapper.entityId,
+            await this.orgForImport(wrapper.entityId, {
+              label: item.label,
+              reference: item.ref,
+              source: wrapper.source,
+            }),
+            item.label,
+            item.ref,
+            wrapper.source,
+            now,
+            now,
+          ],
         );
         added += 1;
         changed = true;
@@ -6038,14 +6545,7 @@ export class EntitySqliteRepository {
           )
         )
           continue;
-        const officeId = item.ref?.replace(/^#/, '') || null;
-        const officeExists =
-          officeId &&
-          (await this.activeBackend.get("SELECT 1 FROM entities WHERE id = ? AND kind = 'office'", [
-            officeId,
-          ]))
-            ? officeId
-            : null;
+        const officeExists = await this.officeForReference(item.ref, wrapper.source, item.label);
         await this.activeBackend.run(
           `INSERT INTO person_offices
                (person_id, office_id, office_label, reference, origin, source, status, created_at, updated_at)

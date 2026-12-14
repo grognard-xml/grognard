@@ -324,6 +324,7 @@ import {
   renameEntitySqlitePrimaryName,
   renameEntitySqliteNameByText,
   renameEntitySqlitePersonLabel,
+  setEntitySqliteRecordLink,
   addEntitySqlitePersonLabel,
   removeEntitySqliteTypedName,
   searchEntitySqlite,
@@ -2572,6 +2573,17 @@ const registerIpcHandlers = () => {
       await assertRendererReadPath(request.databasePath);
       await assertRendererWritePath(request.databasePath);
       return renameEntitySqlitePersonLabel(request);
+    },
+  );
+  ipcMain.handle(
+    'entitySqlite:setRecordLink',
+    async (
+      _event,
+      request: import('./entityDbSqlite/readService').EntitySqliteSetRecordLinkRequest,
+    ) => {
+      await assertRendererReadPath(request.databasePath);
+      await assertRendererWritePath(request.databasePath);
+      return setEntitySqliteRecordLink(request);
     },
   );
   ipcMain.handle(

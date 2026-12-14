@@ -5,6 +5,7 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import Typography from '@mui/material/Typography';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +20,8 @@ export interface CurationPreviewLine {
   text: string;
   /** Language of the record's primary name, so Japanese and Tibetan names get their fonts. */
   lang: string | null;
+  /** The kind of change, already worded. Lines of one kind are ticked together. */
+  group?: string;
 }
 
 const ROW_HEIGHT = 32;
@@ -81,6 +84,7 @@ export const CurationPreviewDialog = memo(function CurationPreviewDialog({
   busy,
   onToggle,
   onToggleAll,
+  onSetLines,
   onApply,
   onClose,
 }: {
@@ -91,6 +95,8 @@ export const CurationPreviewDialog = memo(function CurationPreviewDialog({
   busy: boolean;
   onToggle: (id: string) => void;
   onToggleAll: () => void;
+  /** Tick (`include`) or untick these lines. */
+  onSetLines: (ids: string[], include: boolean) => void;
   onApply: () => void;
   onClose: () => void;
 }) {
@@ -99,6 +105,16 @@ export const CurationPreviewDialog = memo(function CurationPreviewDialog({
     () => ({ lines, excluded, disabled: busy, onToggle }),
     [busy, excluded, lines, onToggle],
   );
+  const groups = useMemo(() => {
+    const byLabel = new Map<string, string[]>();
+    for (const line of lines) {
+      if (!line.group) continue;
+      const ids = byLabel.get(line.group);
+      if (ids) ids.push(line.id);
+      else byLabel.set(line.group, [line.id]);
+    }
+    return [...byLabel];
+  }, [lines]);
   const kept = lines.length - excluded.size;
   const height = Math.min(lines.length, MAX_VISIBLE_ROWS) * ROW_HEIGHT;
 
@@ -125,6 +141,46 @@ export const CurationPreviewDialog = memo(function CurationPreviewDialog({
                   : t(`${WINDOW}.preview_select_none`)}
               </Button>
             </Box>
+            {groups.length > 1 && (
+              <Box
+                sx={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  mb: 1,
+                  pb: 1,
+                  borderBottom: 1,
+                  borderColor: 'divider',
+                }}
+              >
+                {groups.map(([label, ids]) => {
+                  const ticked = ids.reduce((total, id) => total + (excluded.has(id) ? 0 : 1), 0);
+                  return (
+                    <FormControlLabel
+                      key={label}
+                      disabled={busy}
+                      control={
+                        <Checkbox
+                          size="small"
+                          checked={ticked === ids.length}
+                          indeterminate={ticked > 0 && ticked < ids.length}
+                          onChange={() => onSetLines(ids, ticked < ids.length)}
+                          sx={{ p: 0.5 }}
+                        />
+                      }
+                      label={
+                        <Typography variant="body2">
+                          {label}{' '}
+                          <Typography component="span" variant="caption" color="text.secondary">
+                            {t(`${WINDOW}.preview_selected`, { count: ticked, total: ids.length })}
+                          </Typography>
+                        </Typography>
+                      }
+                      sx={{ ml: 0, gap: 0.5 }}
+                    />
+                  );
+                })}
+              </Box>
+            )}
             <VirtualList
               rowComponent={PreviewRow}
               rowCount={lines.length}

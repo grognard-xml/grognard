@@ -1,5 +1,7 @@
+import { canonicalNationalityLabel } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/dynastyCrosswalk';
 import RoomIcon from '@mui/icons-material/Room';
 import Box from '@mui/material/Box';
+import Link from '@mui/material/Link';
 import Chip from '@mui/material/Chip';
 import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
@@ -29,7 +31,7 @@ import {
   type ReadingDateFormat,
   type ReadingName,
 } from './readingCard';
-import type { ReviewRow } from './reviewRows';
+import { valueSources, type ReviewField, type ReviewRow } from './reviewRows';
 
 const SIDEBAR = 'LWC.desktop.sidebar.database';
 const WINDOW = 'LWC.desktop.database_window';
@@ -65,7 +67,7 @@ const DATE_FORMAT_STORAGE_PREFIX = 'grognard.translationPolicy.dateFormat';
  * again only when the settings change (in this window or, through the
  * `storage` event, in another one).
  */
-function useReadingDateFormat(lang: string): ReadingDateFormat {
+export function useReadingDateFormat(lang: string): ReadingDateFormat {
   const [format, setFormat] = useState(() => readingDateFormatFor(lang));
   useEffect(() => {
     const refresh = () => setFormat(readingDateFormatFor(lang));
@@ -84,7 +86,79 @@ function useReadingDateFormat(lang: string): ReadingDateFormat {
 }
 
 /** Names joined with the separator their scripts call for, each keeping its own `lang`. */
-function NameList({ values }: { values: ReadingName[] }) {
+/** The authorities one value came from. They stay after the value is accepted. */
+function Sources({
+  entity,
+  field,
+  value,
+}: {
+  entity: EntitySummary;
+  field: ReviewField;
+  value: string;
+}) {
+  const sources = valueSources(entity, field, value);
+  if (sources.length === 0) return null;
+  return (
+    <Box component="span" sx={{ ml: 0.5, display: 'inline-flex', verticalAlign: 'middle' }}>
+      <SourceBadges label={sources.join('+')} compact />
+    </Box>
+  );
+}
+
+/** Values on one line, each with its sources. */
+function SourcedList({
+  entity,
+  field,
+  values,
+  linkedIds,
+  onOpenEntity,
+}: {
+  entity: EntitySummary;
+  field: ReviewField;
+  values: string[];
+  linkedIds?: ReadonlySet<string>;
+  onOpenEntity?: (entityId: string) => void;
+}) {
+  /** The record a value is linked to, if it is one that can be opened. */
+  const linkOf = (value: string) =>
+    entity.assertions.find(
+      (assertion) =>
+        assertion.status === 'active' &&
+        assertion.link &&
+        linkedIds?.has(assertion.link) &&
+        (field === 'dynasty'
+          ? assertion.element === 'nationality' &&
+            canonicalNationalityLabel(assertion.source, assertion.ref, assertion.value) === value
+          : assertion.element === 'affiliation' && assertion.value === value),
+    )?.link;
+  return (
+    <>
+      {values.map((value, index) => {
+        const linked = linkOf(value);
+        return (
+          <Fragment key={value}>
+            {index > 0 && readingSeparator(values)}
+            {linked && onOpenEntity ? (
+              <Link
+                component="button"
+                variant="body1"
+                sx={{ verticalAlign: 'baseline' }}
+                onClick={() => onOpenEntity(linked)}
+              >
+                {value}
+              </Link>
+            ) : (
+              value
+            )}
+            <Sources entity={entity} field={field} value={value} />
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+function NameList({ entity, values }: { entity: EntitySummary; values: ReadingName[] }) {
   const separator = readingSeparator(values.map((value) => value.text));
   return (
     <>
@@ -92,6 +166,7 @@ function NameList({ values }: { values: ReadingName[] }) {
         <Fragment key={value.text}>
           {index > 0 && separator}
           <span lang={value.lang ?? undefined}>{value.text}</span>
+          <Sources entity={entity} field="name" value={value.text} />
         </Fragment>
       ))}
     </>
@@ -135,12 +210,18 @@ export const EntityReadingCard = memo(function EntityReadingCard({
   onOpenMap,
   onReview,
   reviewBusy = false,
+  onOpenEntity,
+  linkedIds,
 }: {
   entity: EntitySummary;
   onOpenMap?: () => void;
   /** Accept, reject, or restore one imported value. Without it the review list is hidden. */
   onReview?: (action: ReviewAction, row: ReviewRow) => void;
   reviewBusy?: boolean;
+  /** Open a linked record. Without it, linked roles read as text. */
+  onOpenEntity?: (entityId: string) => void;
+  /** The records that still exist: a link to another one is not offered. */
+  linkedIds?: ReadonlySet<string>;
 }) {
   const { t, i18n } = useTranslation();
   const dateFormat = useReadingDateFormat(i18n.resolvedLanguage ?? i18n.language);
@@ -168,6 +249,7 @@ export const EntityReadingCard = memo(function EntityReadingCard({
           sx={{ fontWeight: 500, lineHeight: 1.25, letterSpacing: 0 }}
         >
           {primaryName?.text ?? t(`${WINDOW}.unnamed`)}
+          {primaryName && <Sources entity={entity} field="name" value={primaryName.text} />}
         </Typography>
         {romanized && (
           <Typography
@@ -178,6 +260,7 @@ export const EntityReadingCard = memo(function EntityReadingCard({
             sx={{ fontWeight: 400 }}
           >
             {romanized.text}
+            <Sources entity={entity} field="name" value={romanized.text} />
           </Typography>
         )}
       </Stack>
@@ -260,7 +343,7 @@ export const EntityReadingCard = memo(function EntityReadingCard({
                   {t(`${SIDEBAR}.name_types.${line.type}`)}
                 </Typography>
                 <Typography variant="body1">
-                  <NameList values={line.values} />
+                  <NameList entity={entity} values={line.values} />
                 </Typography>
               </Box>
             ))}
@@ -270,25 +353,46 @@ export const EntityReadingCard = memo(function EntityReadingCard({
 
       {description && (
         <Section title={t(`${SIDEBAR}.one_line_description`)}>
-          <ValueLine>{description}</ValueLine>
+          <ValueLine>
+            {description}
+            <Sources entity={entity} field="description" value={description} />
+          </ValueLine>
         </Section>
       )}
 
       {entity.kind === 'person' && nationalities.length > 0 && (
         <Section title={t(`${SIDEBAR}.nationality`)}>
-          <ValueLine>{joinReadingValues(nationalities)}</ValueLine>
+          <ValueLine>
+            <SourcedList
+              entity={entity}
+              field="dynasty"
+              values={nationalities}
+              linkedIds={linkedIds}
+              onOpenEntity={onOpenEntity}
+            />
+          </ValueLine>
         </Section>
       )}
 
       {entity.kind === 'person' && origins.length > 0 && (
         <Section title={t(`${SIDEBAR}.place_of_origin`)}>
-          <ValueLine>{joinReadingValues(origins)}</ValueLine>
+          <ValueLine>
+            <SourcedList entity={entity} field="origin" values={origins} />
+          </ValueLine>
         </Section>
       )}
 
       {entity.kind === 'person' && roles.length > 0 && (
         <Section title={t(`${SIDEBAR}.roles_heading`)}>
-          <ValueLine>{joinReadingValues(roles)}</ValueLine>
+          <ValueLine>
+            <SourcedList
+              entity={entity}
+              field="office"
+              values={roles}
+              linkedIds={linkedIds}
+              onOpenEntity={onOpenEntity}
+            />
+          </ValueLine>
         </Section>
       )}
 

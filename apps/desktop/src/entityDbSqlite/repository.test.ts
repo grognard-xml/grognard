@@ -227,6 +227,139 @@ describe('EntitySqliteRepository', () => {
     await repository.close();
   });
 
+  it('writes one dynasty once, and lists and merges the copies already stored', async () => {
+    const repository = await EntitySqliteRepository.open();
+    await repository.createEntity({ id: 'person-tang', kind: 'person' });
+    const insert = (source: string, origin: string) =>
+      repository.backend.run(
+        `INSERT INTO person_nationalities
+           (person_id, label, reference, origin, source, status, created_at, updated_at)
+         VALUES ('person-tang', '唐', 'wikidata:Q9683', ?, ?, 'active', 'x', 'x')`,
+        [origin, source],
+      );
+    const rows = () =>
+      repository.backend.all('SELECT origin, source FROM person_nationalities ORDER BY id');
+
+    await insert('Norbert:dynasty:唐', 'authority');
+    await repository.applyAuthorityBackfillPatch({
+      entityId: 'person-tang',
+      nationalities: [{ label: '唐', ref: 'wikidata:Q9683', source: 'NORBERT' }],
+    });
+    expect(await rows()).toHaveLength(1);
+
+    // The same dynasty by number is not a second one.
+    await repository.applyAuthorityBackfillPatch({
+      entityId: 'person-tang',
+      nationalities: [{ label: '唐', ref: 'Norbert:dynasty:唐', source: 'NORBERT' }],
+    });
+    expect(await rows()).toHaveLength(1);
+
+    await insert('NORBERT', 'authority');
+    await insert('CBDB', 'authority');
+    const items = (await repository.previewAutoCleanNames()).filter(
+      (item) => item.action === 'mergeDynasty',
+    );
+    expect(items).toEqual([expect.objectContaining({ entityId: 'person-tang', text: '唐' })]);
+    expect(await repository.applyAutoCleanPreview(items)).toBe(1);
+    expect(await rows()).toEqual([
+      { origin: 'authority', source: 'NORBERT' },
+      { origin: 'authority', source: 'CBDB' },
+    ]);
+    await repository.close();
+  });
+
+  it('links a role to the office its reference names, on import and from Auto-clean', async () => {
+    const repository = await EntitySqliteRepository.open();
+    await repository.createEntity({ id: 'person-role', kind: 'person' });
+    for (const id of ['office-a', 'office-b']) {
+      await repository.createEntity({ id, kind: 'office' });
+      await repository.addName({
+        entityId: id,
+        text: id === 'office-a' ? '尚書' : '中書',
+        isPrimary: true,
+      });
+    }
+    await repository.backend.run(
+      `INSERT INTO entity_authorities
+         (entity_id, authority_type, authority_value, origin, status, created_at, updated_at)
+       VALUES ('office-a', 'NORBERT', 'office-7', 'authority', 'active', 'x', 'x')`,
+    );
+    const links = () =>
+      repository.backend.all(
+        'SELECT office_id AS id FROM person_offices ORDER BY person_offices.id',
+      );
+    const patch = () =>
+      repository.applyAuthorityBackfillPatch({
+        entityId: 'person-role',
+        offices: [{ label: '尚書', ref: '#office-norbert-7', source: 'NORBERT' }],
+      });
+
+    await patch();
+    expect(await links()).toEqual([{ id: 'office-a' }]);
+
+    // A number whose office goes by another name is not taken on trust.
+    await repository.addOffice({
+      entityId: 'person-role',
+      label: '侍中',
+      ref: '#office-norbert-7',
+    });
+    expect(await links()).toEqual([{ id: 'office-a' }, { id: null }]);
+
+    await repository.backend.run('UPDATE person_offices SET office_id = NULL');
+    const items = (await repository.previewAutoCleanNames()).filter(
+      (item) => item.action === 'linkOffice',
+    );
+    expect(items.map((item) => item.text)).toEqual(['尚書']);
+    expect(await repository.applyAutoCleanPreview(items)).toBe(1);
+
+    const rowId = items[0]!.rowId!;
+    const key = `person_offices:${rowId}`;
+    await repository.setRecordLink('person-role', [key], 'office-b');
+    expect(await links()).toEqual([{ id: 'office-b' }, { id: null }]);
+
+    // An unlinked role is not proposed again, and importing does not add it twice.
+    await repository.setRecordLink('person-role', [key], null);
+    await patch();
+    expect(await links()).toHaveLength(2);
+    expect(
+      (await repository.previewAutoCleanNames()).filter((item) => item.action === 'linkOffice'),
+    ).toEqual([]);
+    await repository.close();
+  });
+
+  it('retypes one name without touching the same text under another type', async () => {
+    const repository = await EntitySqliteRepository.open();
+    await repository.createEntity({
+      id: 'person-retype',
+      kind: 'person',
+      uuid: 'uuid-person-retype',
+      now: '2026-12-14T00:00:00.000Z',
+    });
+    await repository.addName({
+      entityId: 'person-retype',
+      text: '郭景純',
+      nameType: 'primary',
+      isPrimary: true,
+    });
+    for (const nameType of ['birth', 'courtesy']) {
+      await repository.addName({ entityId: 'person-retype', text: '郭璞', nameType });
+    }
+
+    expect(
+      await repository.updateNamesByText({
+        entityId: 'person-retype',
+        text: '郭璞',
+        nameType: 'art',
+        fromNameType: 'courtesy',
+      }),
+    ).toBe(1);
+
+    const names = await repository.listNames('person-retype');
+    expect(names.map((name) => name.nameType).sort()).toEqual(['art', 'birth', 'primary']);
+    expect(names.find((name) => name.isPrimary)?.nameType).toBe('primary');
+    await repository.close();
+  });
+
   it('updates and tombstones all active assertions for a displayed name', async () => {
     const repository = await EntitySqliteRepository.open();
     await repository.createEntity({ id: 'person-name-ops', kind: 'person' });
@@ -2553,5 +2686,58 @@ describe('Phase 5: persisted place clusters (admin level, source-entry dates, st
     // Applying the same row again writes nothing.
     expect(await repository.applyAutoCleanPreview(nan ? [nan] : [])).toBe(0);
     await repository.close();
+  });
+});
+
+describe('EntitySqliteRepository nationality links', () => {
+  let repository: EntitySqliteRepository;
+  const nationality = (entityId: string) =>
+    repository
+      .getPanelSummary(entityId)
+      .then((summary) => summary!.assertions.find((a) => a.element === 'nationality')!);
+
+  beforeEach(async () => {
+    repository = await EntitySqliteRepository.open(':memory:');
+    for (const id of ['person-a', 'person-b']) {
+      await repository.createEntity({ id, kind: 'person' });
+      await repository.addName({
+        entityId: id,
+        text: id,
+        nameType: 'primary',
+        language: 'zh-Hant',
+        isPrimary: true,
+        origin: 'user',
+      });
+      await repository.addPersonLabel(id, 'dynasty', '唐');
+    }
+  });
+  afterEach(async () => repository.close());
+
+  it('makes one organisation record per name and links every person to it', async () => {
+    const preview = await repository.previewAutoCleanNames();
+    const lines = preview.filter((item) => item.action === 'linkNationality');
+    expect(lines).toMatchObject([{ text: '唐', count: 2, create: true }]);
+
+    await repository.applyAutoCleanPreview(lines);
+
+    const first = await nationality('person-a');
+    expect(first.link).toBeTruthy();
+    expect((await nationality('person-b')).link).toBe(first.link);
+    expect((await repository.getEntity(first.link!))?.kind).toBe('org');
+    expect((await repository.listNames(first.link!)).map((name) => name.text)).toEqual(['唐']);
+    expect(await repository.previewAutoCleanNames()).toEqual([]);
+  });
+
+  it('does not propose a link the user removed', async () => {
+    await repository.applyAutoCleanPreview(await repository.previewAutoCleanNames());
+    const { key, link } = await nationality('person-a');
+
+    await repository.setRecordLink('person-a', [key], null);
+
+    expect((await nationality('person-a')).link).toBeNull();
+    expect(await repository.previewAutoCleanNames()).toEqual([]);
+
+    await repository.setRecordLink('person-a', [key], link!);
+    expect((await nationality('person-a')).link).toBe(link);
   });
 });

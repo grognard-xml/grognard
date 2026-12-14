@@ -419,6 +419,8 @@ export function summarizeEntity(
 }
 
 export interface EntityAssertionSummary {
+  /** For a role in the entity database, the office record it is linked to. */
+  link?: string | null;
   key: string;
   element: string;
   value: string;

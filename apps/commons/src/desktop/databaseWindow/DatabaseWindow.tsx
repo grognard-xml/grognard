@@ -1,3 +1,4 @@
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined';
@@ -1126,6 +1127,25 @@ export const DatabaseWindow = () => {
     setEntities((previous) => previous.map((entity) => patches.get(entity.id) ?? entity));
   }, []);
 
+  const recordsOfKind = useCallback(
+    (kind: 'office' | 'org') =>
+      entities
+        .filter((entity) => entity.kind === kind)
+        .map((entity) => ({
+          id: entity.id,
+          name: entity.names[0] ?? entity.id,
+          description: entity.description,
+        })),
+    [entities],
+  );
+  const offices = useMemo(() => recordsOfKind('office'), [recordsOfKind]);
+  const organisations = useMemo(() => recordsOfKind('org'), [recordsOfKind]);
+  /** Records a value on the card can link to and open. */
+  const linkedIds = useMemo(
+    () => new Set([...offices, ...organisations].map((record) => record.id)),
+    [offices, organisations],
+  );
+
   const selectedEntity = selectedId
     ? (rowPatches.get(selectedId) ?? entityById.get(selectedId) ?? null)
     : null;
@@ -1155,6 +1175,22 @@ export const DatabaseWindow = () => {
       );
     },
     [activeStore, entityById],
+  );
+
+  /** Add a record made from a field to the list without reloading every record. */
+  const addEntityToList = useCallback(
+    async (entityId: string) => {
+      if (!activeStore) return;
+      const raw = await activeStore.sqliteEntitySummary(entityId);
+      if (!raw) return;
+      const added = entitySummaryFromSqlite(raw as Parameters<typeof entitySummaryFromSqlite>[0]);
+      // A new list drops the row patches, so fold them in first.
+      setEntities((previous) => [
+        ...previous.map((entity) => rowPatchesRef.current.get(entity.id) ?? entity),
+        added,
+      ]);
+    },
+    [activeStore],
   );
 
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -1937,7 +1973,12 @@ export const DatabaseWindow = () => {
             to: proposal.text,
           });
         }
-        return { id: `finding:${index}`, text, lang: entityLang(finding.entityId) };
+        return {
+          id: `finding:${index}`,
+          text,
+          lang: entityLang(finding.entityId),
+          group: t(`${W}.preview_kind_${proposal.action}`),
+        };
       });
       const rowKey: Record<AutoCleanPreviewItem['action'], string> = {
         promoteRomanization: 'preview_promote',
@@ -1945,11 +1986,17 @@ export const DatabaseWindow = () => {
         dropNan: 'preview_drop_nan',
         dropInvalidFamilyGiven: 'preview_drop_invalid',
         dropUntyped: 'preview_drop_untyped',
+        mergeDynasty: 'preview_merge_dynasty',
+        mergeOrigin: 'preview_merge_origin',
+        linkOffice: 'preview_link_office',
+        linkNationality: 'preview_link_nationality',
       };
       const rowLines = rows.map((row, index): CurationPreviewLine => ({
         id: `row:${index}`,
+        group: t(`${W}.preview_kind_${row.action}`),
         lang: entityLang(row.entityId),
-        text: t(`${W}.${rowKey[row.action]}`, {
+        text: t(`${W}.${row.create ? 'preview_create_nationality' : rowKey[row.action]}`, {
+          count: row.count,
           entity: entityLabel(row.entityId),
           text: row.text,
         }),
@@ -2050,6 +2097,17 @@ export const DatabaseWindow = () => {
     updateJob,
   ]);
 
+  const setPreviewLines = useCallback((ids: string[], include: boolean) => {
+    setPreviewExcluded((previous) => {
+      const next = new Set(previous);
+      for (const id of ids) {
+        if (include) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  }, []);
+
   const togglePreviewAll = useCallback(() => {
     setPreviewExcluded((previous) =>
       previous.size > 0 || !curationPreview
@@ -2096,6 +2154,25 @@ export const DatabaseWindow = () => {
       setMainPane('detail');
     },
     [entityById, displayed],
+  );
+
+  /** The record a link was followed from, offered as the way back. */
+  const [followed, setFollowed] = useState<{ fromId: string; toId: string } | null>(null);
+  const showEntity = useCallback(
+    (entityId: string) => {
+      const target = entityById.get(entityId);
+      if (!target) return;
+      setKindFilter(target.kind);
+      selectEntity(entityId);
+    },
+    [entityById, selectEntity, setKindFilter],
+  );
+  const followLink = useCallback(
+    (entityId: string) => {
+      if (selectedId) setFollowed({ fromId: selectedId, toId: entityId });
+      showEntity(entityId);
+    },
+    [selectedId, showEntity],
   );
 
   const selectAllFiltered = useCallback(() => {
@@ -2648,6 +2725,21 @@ export const DatabaseWindow = () => {
 
           {mainPane === 'detail' && selectedEntity && (
             <>
+              {followed?.toId === selectedEntity.id && entityById.has(followed.fromId) && (
+                <Button
+                  size="small"
+                  startIcon={<ArrowBackIcon fontSize="small" />}
+                  sx={{ alignSelf: 'flex-start', textTransform: 'none' }}
+                  onClick={() => {
+                    setFollowed(null);
+                    showEntity(followed.fromId);
+                  }}
+                >
+                  {t('LWC.desktop.database_window.back_to', {
+                    name: entityLabel(followed.fromId),
+                  })}
+                </Button>
+              )}
               <Stack direction="row" spacing={1} alignItems="center">
                 <Button
                   size="small"
@@ -2683,6 +2775,13 @@ export const DatabaseWindow = () => {
                   onSaved={refreshEntityRow}
                   onStatus={reportSaveStatus}
                   onUndoable={rememberUndo}
+                  projectLang={projectLang}
+                  onReview={reviewValue}
+                  reviewBusy={reviewBusy}
+                  offices={offices}
+                  organisations={organisations}
+                  onOpenEntity={followLink}
+                  onRecordCreated={addEntityToList}
                 />
               ) : (
                 <EntityReadingCard
@@ -2690,6 +2789,8 @@ export const DatabaseWindow = () => {
                   onOpenMap={openSelectedOnMap}
                   onReview={activeStore ? reviewValue : undefined}
                   reviewBusy={reviewBusy}
+                  onOpenEntity={followLink}
+                  linkedIds={linkedIds}
                 />
               )}
             </>
@@ -2781,6 +2882,7 @@ export const DatabaseWindow = () => {
         busy={jobRunning}
         onToggle={togglePreviewLine}
         onToggleAll={togglePreviewAll}
+        onSetLines={setPreviewLines}
         onApply={() => void applyCurationPreview()}
         onClose={closeCurationPreview}
       />

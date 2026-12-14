@@ -49,14 +49,24 @@ import { SQLITE_SAVE_REQUIRES_IMPORT_FLAG_MESSAGE } from './sqliteRequired';
  * (`.grognard/` decision log, authority cache, etc.). Kept behind a narrow file API
  * so it is testable without Electron.
  */
-/** One `entity_names` row Auto-clean would change; the preview lists these and does not write. */
+/** One name, dynasty, or origin row Auto-clean would change; the preview does not write. */
 export interface AutoCleanPreviewItem {
   action:
-    'promoteRomanization' | 'dropDuplicate' | 'dropNan' | 'dropInvalidFamilyGiven' | 'dropUntyped';
+    | 'promoteRomanization'
+    | 'dropDuplicate'
+    | 'dropNan'
+    | 'dropInvalidFamilyGiven'
+    | 'dropUntyped'
+    | 'mergeDynasty'
+    | 'mergeOrigin'
+    | 'linkOffice'
+    | 'linkNationality';
   entityId: string;
   text: string;
   /** Null only for a person whose stored family and given names are `n` + `an` with no row. */
   rowId: number | null;
+  count?: number;
+  create?: boolean;
 }
 
 /** A dynasty, place of origin, or office on a person, edited a row at a time. */
@@ -115,6 +125,7 @@ export interface EntityFileApi {
     entityId: string;
     text: string;
     nameType?: string | null;
+    fromNameType?: string | null;
     language?: string | null;
   }) => Promise<number>;
   entitySqliteTombstoneNames?: (input: {
@@ -331,6 +342,12 @@ export interface EntityFileApi {
     kind: PersonLabelKind;
     text: string;
   }) => Promise<PersonLabelAddResult>;
+  entitySqliteSetRecordLink?: (input: {
+    databasePath: string;
+    entityId: string;
+    keys: string[];
+    recordId: string | null;
+  }) => Promise<boolean>;
   entitySqliteRenamePersonLabel?: (input: {
     databasePath: string;
     entityId: string;
@@ -826,6 +843,7 @@ export class EntityStore {
     entityId: string;
     text: string;
     nameType?: string | null;
+    fromNameType?: string | null;
     language?: string | null;
   }): Promise<number> {
     if (!this.api.entitySqliteUpdateNames) throw new Error('SQLite name updates are unavailable.');
@@ -1201,6 +1219,15 @@ export class EntityStore {
     if (!this.api.entitySqliteAddPersonLabel)
       throw new Error('SQLite person-list updates are unavailable.');
     return this.api.entitySqliteAddPersonLabel({ databasePath: this.sqlitePath, ...input });
+  }
+
+  async sqliteSetRecordLink(input: {
+    entityId: string;
+    keys: string[];
+    recordId: string | null;
+  }): Promise<boolean> {
+    if (!this.api.entitySqliteSetRecordLink) throw new Error('SQLite role linking is unavailable.');
+    return this.api.entitySqliteSetRecordLink({ databasePath: this.sqlitePath, ...input });
   }
 
   async sqliteRenamePersonLabel(input: {
@@ -1952,6 +1979,9 @@ export function desktopEntityFileApi(): EntityFileApi | null {
       : undefined,
     entitySqliteAddPersonLabel: rawApi.entitySqliteAddPersonLabel
       ? (input) => rawApi.entitySqliteAddPersonLabel!(input)
+      : undefined,
+    entitySqliteSetRecordLink: rawApi.entitySqliteSetRecordLink
+      ? (input) => rawApi.entitySqliteSetRecordLink!(input)
       : undefined,
     entitySqliteRenamePersonLabel: rawApi.entitySqliteRenamePersonLabel
       ? (input) => rawApi.entitySqliteRenamePersonLabel!(input)

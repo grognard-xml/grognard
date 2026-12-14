@@ -730,6 +730,9 @@ export interface ElectronAPI {
   entitySqliteAddPersonLabel: (
     request: import('./entityDbSqlite/readService').EntitySqliteAddPersonLabelRequest,
   ) => Promise<import('./entityDbSqlite/repository').PersonLabelAddResult>;
+  entitySqliteSetRecordLink: (
+    request: import('./entityDbSqlite/readService').EntitySqliteSetRecordLinkRequest,
+  ) => Promise<boolean>;
   entitySqliteRenamePersonLabel: (
     request: import('./entityDbSqlite/readService').EntitySqliteRenamePersonLabelRequest,
   ) => Promise<import('./entityDbSqlite/repository').PersonLabelRenameResult>;
@@ -1354,6 +1357,7 @@ const electronAPI: ElectronAPI = {
     ipcRenderer.invoke('entitySqlite:renameNameByText', request),
   entitySqliteAddPersonLabel: (request) =>
     ipcRenderer.invoke('entitySqlite:addPersonLabel', request),
+  entitySqliteSetRecordLink: (request) => ipcRenderer.invoke('entitySqlite:setRecordLink', request),
   entitySqliteRenamePersonLabel: (request) =>
     ipcRenderer.invoke('entitySqlite:renamePersonLabel', request),
   entitySqliteRemoveTypedName: (request) =>
