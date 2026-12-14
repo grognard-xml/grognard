@@ -1,4 +1,6 @@
 import { canonicalNationalityLabel } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/dynastyCrosswalk';
+import CheckIcon from '@mui/icons-material/Check';
+import ClearIcon from '@mui/icons-material/Clear';
 import RoomIcon from '@mui/icons-material/Room';
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
@@ -31,7 +33,7 @@ import {
   type ReadingDateFormat,
   type ReadingName,
 } from './readingCard';
-import { valueSources, type ReviewField, type ReviewRow } from './reviewRows';
+import { reviewRows, valueSources, type ReviewField, type ReviewRow } from './reviewRows';
 
 const SIDEBAR = 'LWC.desktop.sidebar.database';
 const WINDOW = 'LWC.desktop.database_window';
@@ -105,6 +107,44 @@ function Sources({
   );
 }
 
+/** Accept and reject beside the value they decide, so it is not listed again below. */
+function Decide({
+  value,
+  row,
+  busy,
+  onReview,
+}: {
+  value: string;
+  row: ReviewRow;
+  busy: boolean;
+  onReview: (action: ReviewAction, row: ReviewRow) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Box component="span" sx={{ ml: 0.5, display: 'inline-flex', verticalAlign: 'middle' }}>
+      {(['accept', 'reject'] as const).map((action) => (
+        <Tooltip key={action} title={t(`${WINDOW}.review_${action}`)}>
+          <span>
+            <IconButton
+              size="small"
+              disabled={busy}
+              aria-label={`${t(`${WINDOW}.review_${action}`)}: ${value}`}
+              onClick={() => onReview(action, row)}
+              sx={{ color: 'text.secondary', p: 0.25 }}
+            >
+              {action === 'accept' ? (
+                <CheckIcon fontSize="small" />
+              ) : (
+                <ClearIcon fontSize="small" />
+              )}
+            </IconButton>
+          </span>
+        </Tooltip>
+      ))}
+    </Box>
+  );
+}
+
 /** Values on one line, each with its sources. */
 function SourcedList({
   entity,
@@ -112,10 +152,12 @@ function SourcedList({
   values,
   linkedIds,
   onOpenEntity,
+  controls,
 }: {
   entity: EntitySummary;
   field: ReviewField;
   values: string[];
+  controls: ReactNode[];
   linkedIds?: ReadonlySet<string>;
   onOpenEntity?: (entityId: string) => void;
 }) {
@@ -152,6 +194,7 @@ function SourcedList({
               value
             )}
             <Sources entity={entity} field={field} value={value} />
+            {controls[index]}
           </Fragment>
         );
       })}
@@ -159,7 +202,15 @@ function SourcedList({
   );
 }
 
-function NameList({ entity, values }: { entity: EntitySummary; values: ReadingName[] }) {
+function NameList({
+  entity,
+  values,
+  controls,
+}: {
+  entity: EntitySummary;
+  values: ReadingName[];
+  controls: ReactNode[];
+}) {
   const separator = readingSeparator(values.map((value) => value.text));
   return (
     <>
@@ -168,6 +219,7 @@ function NameList({ entity, values }: { entity: EntitySummary; values: ReadingNa
           {index > 0 && separator}
           <span lang={value.lang ?? undefined}>{value.text}</span>
           <Sources entity={entity} field="name" value={value.text} />
+          {controls[index]}
         </Fragment>
       ))}
     </>
@@ -239,6 +291,22 @@ export const EntityReadingCard = memo(function EntityReadingCard({
   const location = entity.location;
   const primaryName = readingPrimaryName(entity);
   const romanized = readingRomanizedName(entity);
+  // A value shown but not yet accepted is decided where it is shown, once.
+  const coordinates = location ? `${location.lat} ${location.lon}` : null;
+  const pending = onReview ? reviewRows(entity).pending : [];
+  const decidedAbove = new Set<string>();
+  const decide = (field: ReviewField, value: string | null | undefined) => {
+    const row = pending.find(
+      (item) => item.field === field && item.value === value && !decidedAbove.has(item.id),
+    );
+    if (!row || !onReview) return null;
+    decidedAbove.add(row.id);
+    return <Decide value={row.value} row={row} busy={reviewBusy} onReview={onReview} />;
+  };
+  // The name lines claim theirs first, so the heading only takes what they lack.
+  const nameControls = names.map((line) => line.values.map((value) => decide('name', value.text)));
+  const romanizedControls = decide('name', romanized?.text);
+  const primaryControls = decide('name', primaryName?.text);
 
   return (
     <Box sx={[{ width: '100%', maxWidth: 720 }, SCRIPT_FONT_SX]}>
@@ -250,7 +318,7 @@ export const EntityReadingCard = memo(function EntityReadingCard({
           sx={{ fontWeight: 500, lineHeight: 1.25, letterSpacing: 0 }}
         >
           {primaryName?.text ?? t(`${WINDOW}.unnamed`)}
-          {primaryName && <Sources entity={entity} field="name" value={primaryName.text} />}
+          {primaryControls}
         </Typography>
         {romanized && (
           <Typography
@@ -262,6 +330,7 @@ export const EntityReadingCard = memo(function EntityReadingCard({
           >
             {romanized.text}
             <Sources entity={entity} field="name" value={romanized.text} />
+            {romanizedControls}
           </Typography>
         )}
       </Stack>
@@ -330,7 +399,7 @@ export const EntityReadingCard = memo(function EntityReadingCard({
       {names.length > 0 && (
         <Section title={t(`${SIDEBAR}.names_heading`)}>
           <Stack spacing={0.5}>
-            {names.map((line) => (
+            {names.map((line, lineIndex) => (
               <Box
                 key={line.type}
                 sx={{
@@ -344,7 +413,11 @@ export const EntityReadingCard = memo(function EntityReadingCard({
                   {t(`${SIDEBAR}.name_types.${line.type}`)}
                 </Typography>
                 <Typography variant="body1">
-                  <NameList entity={entity} values={line.values} />
+                  <NameList
+                    entity={entity}
+                    values={line.values}
+                    controls={nameControls[lineIndex]!}
+                  />
                 </Typography>
               </Box>
             ))}
@@ -357,6 +430,7 @@ export const EntityReadingCard = memo(function EntityReadingCard({
           <ValueLine>
             {description}
             <Sources entity={entity} field="description" value={description} />
+            {decide('description', description)}
           </ValueLine>
         </Section>
       )}
@@ -368,6 +442,7 @@ export const EntityReadingCard = memo(function EntityReadingCard({
               entity={entity}
               field="dynasty"
               values={nationalities}
+              controls={nationalities.map((value) => decide('dynasty', value))}
               linkedIds={linkedIds}
               onOpenEntity={onOpenEntity}
             />
@@ -382,6 +457,7 @@ export const EntityReadingCard = memo(function EntityReadingCard({
               entity={entity}
               field="origin"
               values={origins}
+              controls={origins.map((value) => decide('origin', value))}
               linkedIds={linkedIds}
               onOpenEntity={onOpenEntity}
             />
@@ -396,6 +472,7 @@ export const EntityReadingCard = memo(function EntityReadingCard({
               entity={entity}
               field="office"
               values={roles}
+              controls={roles.map((value) => decide('office', value))}
               linkedIds={linkedIds}
               onOpenEntity={onOpenEntity}
             />
@@ -427,7 +504,11 @@ export const EntityReadingCard = memo(function EntityReadingCard({
 
       {entity.kind === 'place' && adminLevel && (
         <Section title={t(`${SIDEBAR}.admin_level_heading`)}>
-          <ValueLine>{adminLevel}</ValueLine>
+          <ValueLine>
+            {adminLevel}
+            <Sources entity={entity} field="level" value={adminLevel} />
+            {decide('level', adminLevel)}
+          </ValueLine>
         </Section>
       )}
 
@@ -437,7 +518,8 @@ export const EntityReadingCard = memo(function EntityReadingCard({
             <Typography variant="body1">
               {`${location.lat.toFixed(4)}, ${location.lon.toFixed(4)}`}
             </Typography>
-            {location.source && <SourceBadges label={location.source} compact />}
+            <Sources entity={entity} field="coordinates" value={coordinates!} />
+            {decide('coordinates', coordinates)}
             {onOpenMap && (
               <Tooltip title={t(`${SIDEBAR}.show_on_map`)}>
                 <IconButton
@@ -465,6 +547,7 @@ export const EntityReadingCard = memo(function EntityReadingCard({
           dateFormat={dateFormat}
           busy={reviewBusy}
           onReview={onReview}
+          shownElsewhere={decidedAbove}
         />
       )}
     </Box>
