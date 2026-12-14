@@ -1,31 +1,15 @@
 import LinkIcon from '@mui/icons-material/Link';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
-import Autocomplete, { createFilterOptions } from '@mui/material/Autocomplete';
-import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
-import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
-import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { PlaceChoice } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/originPlaceMatch';
+import { RecordPicker, type RecordKind, type RecordOption } from './RecordPicker';
 
 const WINDOW = 'LWC.desktop.database_window';
-
-/** An office or organisation record that a value can be linked to. */
-export interface RecordOption {
-  id: string;
-  name: string;
-  description?: string | null;
-}
-
-type Choice = RecordOption | { id: null; name: string };
-
-const filterRecords = createFilterOptions<Choice>({
-  limit: 50,
-  stringify: (choice) => choice.name,
-});
 
 /**
  * A value's link: a role to an office record, a nationality to an organisation
@@ -41,10 +25,12 @@ export function RecordLink({
   lang,
   busy,
   onOpen,
+  search,
   onLink,
   onCreate,
+  onAuthority,
 }: {
-  kind: 'office' | 'org';
+  kind: RecordKind;
   /** The value as written, which starts the search. */
   text: string;
   record: RecordOption | null;
@@ -54,10 +40,11 @@ export function RecordLink({
   onOpen: (recordId: string) => void;
   onLink: (recordId: string | null) => void;
   onCreate: (name: string) => void;
+  search?: (query: string) => Promise<PlaceChoice[]>;
+  onAuthority?: (choice: PlaceChoice) => void;
 }) {
   const { t } = useTranslation();
   const [picking, setPicking] = useState(false);
-  const [query, setQuery] = useState(text);
 
   if (record) {
     const unlink = t(`${WINDOW}.unlink_${kind}`);
@@ -97,10 +84,7 @@ export function RecordLink({
             size="small"
             disabled={busy}
             aria-label={`${label}: ${text}`}
-            onClick={() => {
-              setQuery(text);
-              setPicking(true);
-            }}
+            onClick={() => setPicking(true)}
             sx={{ color: 'text.secondary', p: 0.25 }}
           >
             <LinkIcon fontSize="small" />
@@ -111,63 +95,21 @@ export function RecordLink({
   }
 
   return (
-    <Autocomplete<Choice>
-      open
-      autoHighlight
-      size="small"
-      options={records}
-      inputValue={query}
-      onInputChange={(_event, value, reason) => {
-        if (reason !== 'reset') setQuery(value);
-      }}
-      filterOptions={(options, state) => {
-        const found = filterRecords(options, state);
-        const name = state.inputValue.trim();
-        return name ? [...found, { id: null, name }] : found;
-      }}
-      getOptionLabel={(choice) => choice.name}
-      getOptionKey={(choice) => choice.id ?? 'create'}
-      onChange={(_event, choice) => {
-        if (!choice) return;
+    <RecordPicker
+      autoFocus
+      kind={kind}
+      records={records}
+      search={search}
+      initialQuery={text}
+      label={label}
+      lang={lang}
+      onClose={() => setPicking(false)}
+      onPick={(pick) => {
         setPicking(false);
-        if (choice.id === null) onCreate(choice.name);
-        else onLink(choice.id);
+        if (pick.type === 'record') onLink(pick.record.id);
+        else if (pick.type === 'authority') onAuthority?.(pick.choice);
+        else onCreate(pick.name);
       }}
-      onClose={(_event, reason) => {
-        if (reason === 'escape' || reason === 'blur') setPicking(false);
-      }}
-      renderOption={({ key, ...props }, choice) => (
-        <Box component="li" key={key} {...props}>
-          {choice.id === null ? (
-            t(`${WINDOW}.create_${kind}`, { name: choice.name })
-          ) : (
-            <Box>
-              <Typography variant="body2" lang={lang ?? undefined}>
-                {choice.name}
-              </Typography>
-              {'description' in choice && choice.description && (
-                <Typography variant="caption" color="text.secondary">
-                  {choice.description}
-                </Typography>
-              )}
-            </Box>
-          )}
-        </Box>
-      )}
-      renderInput={(params) => (
-        <TextField
-          {...params}
-          autoFocus
-          variant="standard"
-          placeholder={label}
-          inputProps={{ ...params.inputProps, 'aria-label': label, lang: lang ?? undefined }}
-          onKeyDown={(event) => {
-            // Escape closes the search, not the window's edit form.
-            if (event.key === 'Escape') event.stopPropagation();
-          }}
-        />
-      )}
-      sx={{ width: 260, flexShrink: 0 }}
     />
   );
 }

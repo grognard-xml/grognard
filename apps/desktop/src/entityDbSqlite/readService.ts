@@ -21,6 +21,7 @@ import {
   type SqliteEntityLookupResult,
   type SqliteEntityPanelSummary,
   type SqliteDuplicateGroup,
+  type PlaceLookup,
   type AddNameInput,
   type UpdateNamesByTextInput,
   type SetUserEntityDateInput,
@@ -45,6 +46,7 @@ import {
   type SqliteValueStatus,
   type AutoCleanPreviewAction,
 } from './repository';
+import type { PlaceChoice } from '../../../../packages/cwrc-leafwriter/src/autoTagging/originPlaceMatch';
 
 export interface EntitySqliteReadRequest {
   databasePath: string;
@@ -880,18 +882,24 @@ export async function autoCleanEntitySqliteNames(
 
 export async function previewAutoCleanEntitySqliteNames(
   request: EntitySqliteAutoCleanNamesRequest,
+  lookup?: PlaceLookup,
 ): Promise<EntitySqliteAutoCleanPreviewItem[]> {
   if (!validDatabasePath(request.databasePath))
     throw new Error('Invalid entity SQLite database path.');
-  return (await repositoryFor(request.databasePath)).previewAutoCleanNames();
+  return (await repositoryFor(request.databasePath)).previewAutoCleanNames(lookup);
 }
 
 export async function applyAutoCleanPreviewEntitySqlite(
   request: EntitySqliteApplyAutoCleanPreviewRequest,
+  lookup?: PlaceLookup,
 ): Promise<number> {
   if (!validDatabasePath(request.databasePath))
     throw new Error('Invalid entity SQLite database path.');
-  return (await repositoryFor(request.databasePath)).applyAutoCleanPreview(request.items);
+  return (await repositoryFor(request.databasePath)).applyAutoCleanPreview(
+    request.items,
+    undefined,
+    lookup,
+  );
 }
 
 export async function softDeleteEntitySqlite(
@@ -954,11 +962,22 @@ export async function createPopulatedEntitySqlite(
 
 export async function applyEntitySqliteAuthorityBackfillPatch(
   request: AuthorityBackfillPatch & { databasePath: string },
+  lookup?: PlaceLookup,
 ): Promise<AuthorityBackfillPatchResult> {
   if (!validDatabasePath(request.databasePath))
     throw new Error('Invalid entity SQLite database path.');
   const { databasePath: _databasePath, ...patch } = request;
-  return (await repositoryFor(request.databasePath)).applyAuthorityBackfillPatch(patch);
+  const repository = await repositoryFor(request.databasePath);
+  const result = await repository.applyAuthorityBackfillPatch(patch);
+  // Imported places of origin that carry an authority id are linked at once.
+  if (lookup && patch.origins?.length) {
+    try {
+      await repository.linkOriginsByAuthority(lookup, patch.entityId);
+    } catch (error) {
+      console.warn('[entity-db] could not link places of origin', error);
+    }
+  }
+  return result;
 }
 
 export async function reconcileEntitySqliteXmlExtractedData(
@@ -1203,4 +1222,17 @@ export async function setEntitySqliteRecordLink(
     request.keys,
     request.recordId,
   );
+}
+
+export interface EntitySqlitePlaceForAuthorityRequest {
+  databasePath: string;
+  choice: PlaceChoice;
+}
+
+export async function placeForAuthorityEntitySqlite(
+  request: EntitySqlitePlaceForAuthorityRequest,
+): Promise<string> {
+  if (!validDatabasePath(request.databasePath))
+    throw new Error('Invalid entity SQLite database path.');
+  return (await repositoryFor(request.databasePath)).placeForAuthority(request.choice);
 }

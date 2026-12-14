@@ -1128,7 +1128,7 @@ export const DatabaseWindow = () => {
   }, []);
 
   const recordsOfKind = useCallback(
-    (kind: 'office' | 'org') =>
+    (kind: 'office' | 'org' | 'place') =>
       entities
         .filter((entity) => entity.kind === kind)
         .map((entity) => ({
@@ -1140,10 +1140,11 @@ export const DatabaseWindow = () => {
   );
   const offices = useMemo(() => recordsOfKind('office'), [recordsOfKind]);
   const organisations = useMemo(() => recordsOfKind('org'), [recordsOfKind]);
+  const places = useMemo(() => recordsOfKind('place'), [recordsOfKind]);
   /** Records a value on the card can link to and open. */
   const linkedIds = useMemo(
-    () => new Set([...offices, ...organisations].map((record) => record.id)),
-    [offices, organisations],
+    () => new Set([...offices, ...organisations, ...places].map((record) => record.id)),
+    [offices, organisations, places],
   );
 
   const selectedEntity = selectedId
@@ -1186,7 +1187,9 @@ export const DatabaseWindow = () => {
       const added = entitySummaryFromSqlite(raw as Parameters<typeof entitySummaryFromSqlite>[0]);
       // A new list drops the row patches, so fold them in first.
       setEntities((previous) => [
-        ...previous.map((entity) => rowPatchesRef.current.get(entity.id) ?? entity),
+        ...previous
+          .filter((entity) => entity.id !== added.id)
+          .map((entity) => rowPatchesRef.current.get(entity.id) ?? entity),
         added,
       ]);
     },
@@ -1990,16 +1993,20 @@ export const DatabaseWindow = () => {
         mergeOrigin: 'preview_merge_origin',
         linkOffice: 'preview_link_office',
         linkNationality: 'preview_link_nationality',
+        linkOrigin: 'preview_link_origin',
       };
       const rowLines = rows.map((row, index): CurationPreviewLine => ({
         id: `row:${index}`,
         group: t(`${W}.preview_kind_${row.action}`),
         lang: entityLang(row.entityId),
-        text: t(`${W}.${row.create ? 'preview_create_nationality' : rowKey[row.action]}`, {
-          count: row.count,
-          entity: entityLabel(row.entityId),
-          text: row.text,
-        }),
+        text: t(
+          `${W}.${row.create ? rowKey[row.action].replace('_link_', '_create_') : rowKey[row.action]}`,
+          {
+            count: row.count,
+            entity: entityLabel(row.entityId),
+            text: row.text,
+          },
+        ),
       }));
       openCurationPreview({
         kind: 'autoClean',
@@ -2780,6 +2787,7 @@ export const DatabaseWindow = () => {
                   reviewBusy={reviewBusy}
                   offices={offices}
                   organisations={organisations}
+                  places={places}
                   onOpenEntity={followLink}
                   onRecordCreated={addEntityToList}
                 />

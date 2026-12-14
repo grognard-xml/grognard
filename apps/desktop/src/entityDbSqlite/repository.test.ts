@@ -2247,10 +2247,11 @@ describe('Phase 5: origin-place reference linking', () => {
 
     expect(await repository.setOriginReference('person-origin-1', key, '#place-xyz')).toBe(true);
     expect(
-      await repository.backend.get('SELECT reference FROM person_origins WHERE id = ?', [
-        Number(key.split(':')[1]),
-      ]),
-    ).toEqual({ reference: '#place-xyz' });
+      await repository.backend.get(
+        'SELECT reference, place_entity_id AS place FROM person_origins WHERE id = ?',
+        [Number(key.split(':')[1])],
+      ),
+    ).toEqual({ reference: 'c_addr_123', place: 'place-xyz' });
 
     // Refuses to touch a row belonging to a different entity.
     expect(await repository.setOriginReference('some-other-person', key, '#place-xyz')).toBe(false);
@@ -2739,5 +2740,66 @@ describe('EntitySqliteRepository nationality links', () => {
 
     await repository.setRecordLink('person-a', [key], link!);
     expect((await nationality('person-a')).link).toBe(link);
+  });
+});
+
+describe('EntitySqliteRepository place of origin links', () => {
+  let repository: EntitySqliteRepository;
+  const luoyang = (id: string, from: number, to: number) => ({
+    source: 'CBDB' as const,
+    id,
+    name: '洛陽',
+    names: ['洛陽'],
+    level: 'Xian',
+    startYear: from,
+    endYear: to,
+    geo: { lat: 34.66, lon: 112.38 },
+    description: null,
+  });
+  const lookup = async () => [luoyang('14693', 710, 959), luoyang('14694', 600, 700)];
+  const origin = (entityId: string) =>
+    repository
+      .getPanelSummary(entityId)
+      .then((summary) => summary!.assertions.find((a) => a.element === 'placeName')!);
+  const person = async (id: string, ref?: string) => {
+    await repository.createEntity({ id, kind: 'person' });
+    await repository.addOrigin({ entityId: id, label: '洛陽', source: 'CBDB', ref });
+  };
+
+  beforeEach(async () => {
+    repository = await EntitySqliteRepository.open(':memory:');
+  });
+  afterEach(async () => repository.close());
+
+  it('gathers nearby records into one place and keeps each authority id', async () => {
+    await person('person-a', '14693');
+    await person('person-b', '14694');
+    await person('person-c');
+
+    const lines = (await repository.previewAutoCleanNames(lookup)).filter(
+      (item) => item.action === 'linkOrigin',
+    );
+    expect(lines).toMatchObject([{ count: 2, create: true }]);
+    await repository.applyAutoCleanPreview(lines, undefined, lookup);
+
+    const first = await origin('person-a');
+    expect(first.link).toBeTruthy();
+    expect(first.ref).toBe('14693');
+    expect((await origin('person-b')).link).toBe(first.link);
+    // No id: the name alone never picks a place.
+    expect((await origin('person-c')).link).toBeNull();
+    expect((await repository.findEntityIdByAuthority('place', 'CBDB', '14694'))!).toBe(first.link);
+  });
+
+  it('links one person by id and respects an unlinking', async () => {
+    await person('person-a', '14693');
+    await repository.linkOriginsByAuthority(lookup, 'person-a');
+    const { key, link } = await origin('person-a');
+    expect(link).toBeTruthy();
+
+    await repository.setRecordLink('person-a', [key], null);
+    await repository.linkOriginsByAuthority(lookup, 'person-a');
+
+    expect(await origin('person-a')).toMatchObject({ link: null, ref: '14693' });
   });
 });

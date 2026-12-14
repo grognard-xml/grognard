@@ -11,7 +11,15 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { mintEntityId } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/entities';
 import { nameTypeLabel } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/nameTypeLabels';
@@ -23,7 +31,8 @@ import { isImeKeyboardEvent } from '../tagging/ime';
 import { SCRIPT_FONT_SX, useReadingDateFormat } from './EntityReadingCard';
 import { EntityReviewSection, type ReviewAction } from './EntityReviewSection';
 import { fieldKeyAction } from './fieldKeys';
-import { RecordLink, type RecordOption } from './RecordLink';
+import { RecordLink } from './RecordLink';
+import { RecordPicker, type RecordKind, type RecordOption, type RecordPick } from './RecordPicker';
 import {
   FieldInputError,
   editNameRows,
@@ -550,6 +559,7 @@ function RepeatableRows({
   onCommit,
   controls,
   link,
+  addField,
 }: {
   kind: RepeatableKind;
   title: string;
@@ -561,6 +571,8 @@ function RepeatableRows({
   controls: (field: ReviewField, value: string) => ReactNode;
   /** What the value is linked to, for lists whose values name records. */
   link?: (row: RepeatableRow) => ReactNode;
+  /** Replaces the blank row's text field, for lists that offer choices. */
+  addField?: (title: string) => ReactNode;
 }) {
   const { t } = useTranslation();
   const rows = repeatableRows(entity, kind);
@@ -573,15 +585,19 @@ function RepeatableRows({
       {rows.map((row, index) => (
         <EditRow key={row.key ?? `blank:${blankKey}`} label="">
           <Stack direction="row" spacing={1} alignItems="center">
-            <CommitText
-              label={row.key ? `${title} ${index + 1}` : t(`${WINDOW}.add_row`, { field: title })}
-              lang={lang}
-              resetToken={resetToken}
-              value={row.text}
-              onCommit={(draft) =>
-                onCommit(row, { key: row.key, keys: row.key ? [row.key] : [], text: draft })
-              }
-            />
+            {!row.key && addField ? (
+              addField(title)
+            ) : (
+              <CommitText
+                label={row.key ? `${title} ${index + 1}` : t(`${WINDOW}.add_row`, { field: title })}
+                lang={lang}
+                resetToken={resetToken}
+                value={row.text}
+                onCommit={(draft) =>
+                  onCommit(row, { key: row.key, keys: row.key ? [row.key] : [], text: draft })
+                }
+              />
+            )}
             {row.key && link?.(row)}
             {row.key && controls(kind, row.text)}
           </Stack>
@@ -608,6 +624,7 @@ export function EntityEditCard({
   reviewBusy = false,
   offices = [],
   organisations = [],
+  places = [],
   onOpenEntity,
   onRecordCreated,
 }: {
@@ -625,6 +642,7 @@ export function EntityEditCard({
   /** The office records a role can be linked to. */
   offices?: RecordOption[];
   organisations?: RecordOption[];
+  places?: RecordOption[];
   onOpenEntity?: (entityId: string) => void;
   /** Add a record made here to the window's list, so it can be shown and opened. */
   onRecordCreated?: (entityId: string) => Promise<void>;
@@ -767,35 +785,87 @@ export function EntityEditCard({
       records: organisations,
       byId: new Map(organisations.map((record) => [record.id, record])),
     },
+    place: { records: places, byId: new Map(places.map((record) => [record.id, record])) },
   };
+  const { startYear, endYear } = entity;
+  const searchPlaces = useCallback(
+    async (query: string) =>
+      (await store.sqliteSearchPlaces?.({ query, startYear, endYear })) ?? [],
+    [endYear, startYear, store],
+  );
   const linkValue = (row: RepeatableRow, recordId: string | null) =>
     run(row, { ...row, link: recordId }, writeRecordLink);
-  const createRecord = async (kind: 'office' | 'org', row: RepeatableRow, name: string) => {
-    const id = mintEntityId(kind);
+  /** The record a pick stands for, made first if it does not exist yet. */
+  const recordFor = async (kind: RecordKind, pick: RecordPick): Promise<string | null> => {
+    if (pick.type === 'record') return pick.record.id;
     try {
       onStatus('saving');
-      await store.sqliteCreatePopulated({
-        id,
-        kind,
-        names: [{ text: name, language: primaryLang, isPrimary: true, origin: 'user' }],
-      });
+      let id: string;
+      if (pick.type === 'authority') {
+        if (!store.sqlitePlaceForAuthority) return null;
+        id = await store.sqlitePlaceForAuthority(pick.choice);
+      } else {
+        id = mintEntityId(kind);
+        await store.sqliteCreatePopulated({
+          id,
+          kind,
+          names: [{ text: pick.name, language: primaryLang, isPrimary: true, origin: 'user' }],
+        });
+      }
       await onRecordCreated?.(id);
+      return id;
     } catch (error) {
       onStatus('error', error instanceof Error ? error.message : String(error));
-      return;
+      return null;
     }
-    await linkValue(row, id);
   };
-  const recordLink = (kind: 'office' | 'org') => (row: RepeatableRow) => (
+  const linkPick = async (kind: RecordKind, row: RepeatableRow, pick: RecordPick) => {
+    const id = await recordFor(kind, pick);
+    if (id) await linkValue(row, id);
+  };
+  const recordLink = (kind: RecordKind) => (row: RepeatableRow) => (
     <RecordLink
       kind={kind}
       text={row.text}
       record={(row.link && linkable[kind].byId.get(row.link)) || null}
       records={linkable[kind].records}
       lang={primaryLang}
+      search={kind === 'place' ? searchPlaces : undefined}
       onOpen={(id) => onOpenEntity?.(id)}
       onLink={(id) => void linkValue(row, id)}
-      onCreate={(name) => void createRecord(kind, row, name)}
+      onCreate={(name) => void linkPick(kind, row, { type: 'create', name })}
+      onAuthority={(choice) => void linkPick(kind, row, { type: 'authority', choice })}
+    />
+  );
+  /** Add a place of origin: as typed, or linked to the place picked for it. */
+  const addOrigin = async (text: string, pick?: RecordPick) => {
+    const link = pick ? await recordFor('place', pick) : null;
+    if (pick && !link) return;
+    await run<RepeatableRow>(
+      { key: null, keys: [], text: '' },
+      { key: null, keys: [], text, ...(link ? { link } : {}) },
+      (target, id, nextRow, previousRow) =>
+        writeRepeatableRow(target, id, 'origin', nextRow, previousRow),
+    );
+  };
+  const addOriginField = (title: string) => (
+    <RecordPicker
+      kind="place"
+      records={places}
+      search={searchPlaces}
+      label={t(`${WINDOW}.add_row`, { field: title })}
+      lang={primaryLang}
+      onPlain={(text) => void addOrigin(text)}
+      onPick={(pick) =>
+        void addOrigin(
+          pick.type === 'record'
+            ? pick.record.name
+            : pick.type === 'authority'
+              ? pick.choice.name
+              : pick.name,
+          pick,
+        )
+      }
     />
   );
 
@@ -942,6 +1012,8 @@ export function EntityEditCard({
           />
           <RepeatableRows
             kind="origin"
+            link={recordLink('place')}
+            addField={addOriginField}
             title={t(`${SIDEBAR}.place_of_origin`)}
             entity={entity}
             lang={primaryLang}

@@ -255,6 +255,15 @@ declare global {
       keys: string[];
       recordId: string | null;
     }) => Promise<boolean>;
+    entitySqliteSearchPlaces?: (request: {
+      query: string;
+      startYear?: number | null;
+      endYear?: number | null;
+    }) => Promise<import('../autoTagging/originPlaceMatch').PlaceChoice[]>;
+    entitySqlitePlaceForAuthority?: (request: {
+      databasePath: string;
+      choice: import('../autoTagging/originPlaceMatch').PlaceChoice;
+    }) => Promise<string>;
     entitySqliteRenamePersonLabel?: (request: {
       databasePath: string;
       entityId: string;
@@ -291,12 +300,14 @@ declare global {
           | 'mergeDynasty'
           | 'mergeOrigin'
           | 'linkOffice'
-          | 'linkNationality';
+          | 'linkNationality'
+          | 'linkOrigin';
         entityId: string;
         text: string;
         rowId: number | null;
         count?: number;
         create?: boolean;
+        refs?: string[];
       }[]
     >;
     entitySqliteApplyAutoCleanPreview?: (request: {
@@ -311,12 +322,14 @@ declare global {
           | 'mergeDynasty'
           | 'mergeOrigin'
           | 'linkOffice'
-          | 'linkNationality';
+          | 'linkNationality'
+          | 'linkOrigin';
         entityId: string;
         text: string;
         rowId: number | null;
         count?: number;
         create?: boolean;
+        refs?: string[];
       }[];
     }) => Promise<number>;
     entitySqliteApplyConcordance?: (request: {

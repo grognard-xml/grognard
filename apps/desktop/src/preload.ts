@@ -733,6 +733,16 @@ export interface ElectronAPI {
   entitySqliteSetRecordLink: (
     request: import('./entityDbSqlite/readService').EntitySqliteSetRecordLinkRequest,
   ) => Promise<boolean>;
+  entitySqliteSearchPlaces: (request: {
+    query: string;
+    startYear?: number | null;
+    endYear?: number | null;
+  }) => Promise<
+    import('../../../packages/cwrc-leafwriter/src/autoTagging/originPlaceMatch').PlaceChoice[]
+  >;
+  entitySqlitePlaceForAuthority: (
+    request: import('./entityDbSqlite/readService').EntitySqlitePlaceForAuthorityRequest,
+  ) => Promise<string>;
   entitySqliteRenamePersonLabel: (
     request: import('./entityDbSqlite/readService').EntitySqliteRenamePersonLabelRequest,
   ) => Promise<import('./entityDbSqlite/repository').PersonLabelRenameResult>;
@@ -1358,6 +1368,9 @@ const electronAPI: ElectronAPI = {
   entitySqliteAddPersonLabel: (request) =>
     ipcRenderer.invoke('entitySqlite:addPersonLabel', request),
   entitySqliteSetRecordLink: (request) => ipcRenderer.invoke('entitySqlite:setRecordLink', request),
+  entitySqliteSearchPlaces: (request) => ipcRenderer.invoke('entitySqlite:searchPlaces', request),
+  entitySqlitePlaceForAuthority: (request) =>
+    ipcRenderer.invoke('entitySqlite:placeForAuthority', request),
   entitySqliteRenamePersonLabel: (request) =>
     ipcRenderer.invoke('entitySqlite:renamePersonLabel', request),
   entitySqliteRemoveTypedName: (request) =>

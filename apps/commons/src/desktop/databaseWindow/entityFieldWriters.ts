@@ -8,6 +8,9 @@ import {
  * The store methods one field edit needs. `EntityStore` already has them;
  * tests can pass a fake with only the methods a case calls.
  */
+import type { PlaceChoice } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/originPlaceMatch';
+import type { RecordKind } from './RecordPicker';
+
 export interface EntityFieldStore {
   sqliteRenamePrimaryName(entityId: string, text: string): Promise<boolean>;
   sqliteSetRomanizedName(entityId: string, text: string, language?: string): Promise<void>;
@@ -60,7 +63,7 @@ export interface EntityFieldStore {
   }): Promise<{ status: 'added'; key: string } | { status: 'duplicate' } | { status: 'invalid' }>;
   sqliteCreatePopulated(input: {
     id: string;
-    kind: 'office' | 'org';
+    kind: RecordKind;
     names: { text: string; language: string | null; isPrimary: boolean; origin: 'user' }[];
   }): Promise<unknown>;
   sqliteSetRecordLink(input: {
@@ -68,6 +71,12 @@ export interface EntityFieldStore {
     keys: string[];
     recordId: string | null;
   }): Promise<boolean>;
+  sqliteSearchPlaces?(input: {
+    query: string;
+    startYear?: number | null;
+    endYear?: number | null;
+  }): Promise<PlaceChoice[]>;
+  sqlitePlaceForAuthority?(choice: PlaceChoice): Promise<string>;
   sqliteRenamePersonLabel(input: {
     entityId: string;
     key: string;
@@ -549,6 +558,10 @@ export async function writeRepeatableRow(
     if (added.status !== 'added') return false;
     next.key = added.key;
     next.keys = [added.key];
+    // A value chosen from a record is linked as it is added.
+    if (next.link) {
+      await store.sqliteSetRecordLink({ entityId, keys: next.keys, recordId: next.link });
+    }
     return true;
   }
   if (!previous.key) return false;

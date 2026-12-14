@@ -129,7 +129,8 @@ function SourcedList({
         (field === 'dynasty'
           ? assertion.element === 'nationality' &&
             canonicalNationalityLabel(assertion.source, assertion.ref, assertion.value) === value
-          : assertion.element === 'affiliation' && assertion.value === value),
+          : assertion.element === (field === 'origin' ? 'placeName' : 'affiliation') &&
+            assertion.value === value),
     )?.link;
   return (
     <>
@@ -377,7 +378,13 @@ export const EntityReadingCard = memo(function EntityReadingCard({
       {entity.kind === 'person' && origins.length > 0 && (
         <Section title={t(`${SIDEBAR}.place_of_origin`)}>
           <ValueLine>
-            <SourcedList entity={entity} field="origin" values={origins} />
+            <SourcedList
+              entity={entity}
+              field="origin"
+              values={origins}
+              linkedIds={linkedIds}
+              onOpenEntity={onOpenEntity}
+            />
           </ValueLine>
         </Section>
       )}

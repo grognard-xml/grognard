@@ -1,3 +1,4 @@
+import type { PlaceChoice } from './originPlaceMatch';
 import {
   makeDeleteSuggestion,
   makeMergeSuggestion,
@@ -60,13 +61,15 @@ export interface AutoCleanPreviewItem {
     | 'mergeDynasty'
     | 'mergeOrigin'
     | 'linkOffice'
-    | 'linkNationality';
+    | 'linkNationality'
+    | 'linkOrigin';
   entityId: string;
   text: string;
   /** Null only for a person whose stored family and given names are `n` + `an` with no row. */
   rowId: number | null;
   count?: number;
   create?: boolean;
+  refs?: string[];
 }
 
 /** A dynasty, place of origin, or office on a person, edited a row at a time. */
@@ -348,6 +351,15 @@ export interface EntityFileApi {
     keys: string[];
     recordId: string | null;
   }) => Promise<boolean>;
+  entitySqliteSearchPlaces?: (input: {
+    query: string;
+    startYear?: number | null;
+    endYear?: number | null;
+  }) => Promise<PlaceChoice[]>;
+  entitySqlitePlaceForAuthority?: (input: {
+    databasePath: string;
+    choice: PlaceChoice;
+  }) => Promise<string>;
   entitySqliteRenamePersonLabel?: (input: {
     databasePath: string;
     entityId: string;
@@ -1230,6 +1242,20 @@ export class EntityStore {
     return this.api.entitySqliteSetRecordLink({ databasePath: this.sqlitePath, ...input });
   }
 
+  async sqliteSearchPlaces(input: {
+    query: string;
+    startYear?: number | null;
+    endYear?: number | null;
+  }): Promise<PlaceChoice[]> {
+    return (await this.api.entitySqliteSearchPlaces?.(input)) ?? [];
+  }
+
+  async sqlitePlaceForAuthority(choice: PlaceChoice): Promise<string> {
+    if (!this.api.entitySqlitePlaceForAuthority)
+      throw new Error('SQLite place linking is unavailable.');
+    return this.api.entitySqlitePlaceForAuthority({ databasePath: this.sqlitePath, choice });
+  }
+
   async sqliteRenamePersonLabel(input: {
     entityId: string;
     key: string;
@@ -1982,6 +2008,12 @@ export function desktopEntityFileApi(): EntityFileApi | null {
       : undefined,
     entitySqliteSetRecordLink: rawApi.entitySqliteSetRecordLink
       ? (input) => rawApi.entitySqliteSetRecordLink!(input)
+      : undefined,
+    entitySqliteSearchPlaces: rawApi.entitySqliteSearchPlaces
+      ? (input) => rawApi.entitySqliteSearchPlaces!(input)
+      : undefined,
+    entitySqlitePlaceForAuthority: rawApi.entitySqlitePlaceForAuthority
+      ? (input) => rawApi.entitySqlitePlaceForAuthority!(input)
       : undefined,
     entitySqliteRenamePersonLabel: rawApi.entitySqliteRenamePersonLabel
       ? (input) => rawApi.entitySqliteRenamePersonLabel!(input)

@@ -331,6 +331,7 @@ import {
   setEntitySqliteRomanizedName,
   autoCleanEntitySqliteNames,
   previewAutoCleanEntitySqliteNames,
+  placeForAuthorityEntitySqlite,
   applyAutoCleanPreviewEntitySqlite,
   setEntitySqliteUserDate,
   setEntitySqliteUserWorkAuthors,
@@ -353,6 +354,7 @@ import {
   updateEntitySqliteNobleTitle,
   validateEntitySqliteAssertion,
 } from './entityDbSqlite/readService';
+import { placesByRefs, searchAuthorityPlaces } from './entityDbSqlite/placePacks';
 
 const APP_NAME = 'Grognard';
 
@@ -2045,6 +2047,8 @@ const registerIpcHandlers = () => {
       return createPopulatedEntitySqlite(request);
     },
   );
+  const placeLookup: import('./entityDbSqlite/repository').PlaceLookup = async (refs) =>
+    placesByRefs(await getLocalAuthorityAssetsDir(), refs);
   ipcMain.handle(
     'entitySqlite:applyAuthorityBackfillPatch',
     async (
@@ -2055,7 +2059,7 @@ const registerIpcHandlers = () => {
     ) => {
       await assertRendererReadPath(request.databasePath);
       await assertRendererWritePath(request.databasePath);
-      return applyEntitySqliteAuthorityBackfillPatch(request);
+      return applyEntitySqliteAuthorityBackfillPatch(request, placeLookup);
     },
   );
   ipcMain.handle(
@@ -2626,7 +2630,7 @@ const registerIpcHandlers = () => {
       request: import('./entityDbSqlite/readService').EntitySqliteAutoCleanNamesRequest,
     ) => {
       await assertRendererReadPath(request.databasePath);
-      return previewAutoCleanEntitySqliteNames(request);
+      return previewAutoCleanEntitySqliteNames(request, placeLookup);
     },
   );
   ipcMain.handle(
@@ -2637,7 +2641,29 @@ const registerIpcHandlers = () => {
     ) => {
       await assertRendererReadPath(request.databasePath);
       await assertRendererWritePath(request.databasePath);
-      return applyAutoCleanPreviewEntitySqlite(request);
+      return applyAutoCleanPreviewEntitySqlite(request, placeLookup);
+    },
+  );
+  ipcMain.handle(
+    'entitySqlite:searchPlaces',
+    async (
+      _event,
+      request: { query: string; startYear?: number | null; endYear?: number | null },
+    ) =>
+      searchAuthorityPlaces(await getLocalAuthorityAssetsDir(), String(request.query ?? ''), {
+        startYear: request.startYear,
+        endYear: request.endYear,
+      }),
+  );
+  ipcMain.handle(
+    'entitySqlite:placeForAuthority',
+    async (
+      _event,
+      request: import('./entityDbSqlite/readService').EntitySqlitePlaceForAuthorityRequest,
+    ) => {
+      await assertRendererReadPath(request.databasePath);
+      await assertRendererWritePath(request.databasePath);
+      return placeForAuthorityEntitySqlite(request);
     },
   );
   ipcMain.handle(

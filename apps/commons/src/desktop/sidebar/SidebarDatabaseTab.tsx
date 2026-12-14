@@ -2730,8 +2730,8 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
         const matchingAssertions = field.assertions.filter(
           (assertion) => assertion.status === 'active' && keyOf(assertion) === value,
         );
-        const alreadyResolved = matchingAssertions.some((assertion) =>
-          assertion.ref?.startsWith('#'),
+        const alreadyResolved = matchingAssertions.some(
+          (assertion) => Boolean(assertion.link) || assertion.ref?.startsWith('#'),
         );
         lines.push({
           key: `${field.label}:${value}`,

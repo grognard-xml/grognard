@@ -1,4 +1,15 @@
 import { stringsMatchExactly } from '../../../../packages/cwrc-leafwriter/src/autoTagging/disambiguationMatch';
+import { DEFAULT_PLACE_PROXIMITY_KM } from '../../../../packages/cwrc-leafwriter/src/autoTagging/authorityOverlap';
+import { importOriginPlace } from '../../../../packages/cwrc-leafwriter/src/autoTagging/originPlaceImport';
+import {
+  choiceSummary,
+  groupPlaces,
+  placeRef,
+  placeRefKey,
+  type AuthorityPlace,
+  type PlaceChoice,
+  type PlaceRef,
+} from '../../../../packages/cwrc-leafwriter/src/autoTagging/originPlaceMatch';
 import { canonicalNationalityLabel } from '../../../../packages/cwrc-leafwriter/src/autoTagging/dynastyCrosswalk';
 import {
   isLatnLang,
@@ -28,11 +39,12 @@ export type AutoCleanPreviewAction =
   | 'mergeDynasty'
   | 'mergeOrigin'
   | 'linkOffice'
-  | 'linkNationality';
+  | 'linkNationality'
+  | 'linkOrigin';
 
 const PERSON_LABEL_MERGES = [
   { table: 'person_nationalities', action: 'mergeDynasty', link: 'nationality_entity_id' },
-  { table: 'person_origins', action: 'mergeOrigin', link: 'NULL' },
+  { table: 'person_origins', action: 'mergeOrigin', link: 'place_entity_id' },
 ] as const;
 
 /**
@@ -67,6 +79,9 @@ interface NationalityNameRow {
 const nationalityName = (row: NationalityNameRow): string =>
   canonicalNationalityLabel(row.source, row.reference, row.label).trim();
 
+/** Authority places for stored ids, read from the installed packs. */
+export type PlaceLookup = (refs: PlaceRef[]) => Promise<AuthorityPlace[]>;
+
 export interface AutoCleanPreviewItem {
   action: AutoCleanPreviewAction;
   entityId: string;
@@ -80,6 +95,8 @@ export interface AutoCleanPreviewItem {
   /** `linkNationality` only: how many people, and whether the record is new. */
   count?: number;
   create?: boolean;
+  /** `linkOrigin` only: the authority records of the place, as `SOURCE:id`. */
+  refs?: string[];
 }
 
 export interface SqliteEntity {
@@ -592,7 +609,7 @@ const CENTRAL_AUTHORITY_TYPE = 'grognard-central';
  */
 const PERSON_LABEL_COLUMNS: Record<string, { label: string; links: string[] }> = {
   person_nationalities: { label: 'label', links: ['nationality_entity_id', 'reference'] },
-  person_origins: { label: 'label', links: ['reference'] },
+  person_origins: { label: 'label', links: ['place_entity_id', 'reference'] },
   person_offices: { label: 'office_label', links: ['office_id', 'reference'] },
 };
 
@@ -846,6 +863,7 @@ function assemblePanelSummary(
       key: `person_origins:${row.id}`,
       element: 'placeName',
       value: String(row.label),
+      link: (row.place_entity_id as string | null) ?? null,
       origin: row.origin as SqliteValueOrigin,
       source: (row.source as string | null) ?? null,
       status: row.status as SqliteValueStatus,
@@ -1966,6 +1984,14 @@ export class EntitySqliteRepository {
           keepCacheSources.add(key);
         }
 
+        if (keeper.kind === 'place') {
+          await this.activeBackend.run(
+            `UPDATE person_origins SET place_entity_id = ?, updated_at = ?
+               WHERE place_entity_id = ?`,
+            [keepId, now, dropId],
+          );
+        }
+
         if (keeper.kind === 'org') {
           await this.activeBackend.run(
             `UPDATE person_nationalities SET nationality_entity_id = ?, updated_at = ?
@@ -2072,7 +2098,7 @@ export class EntitySqliteRepository {
           [id],
         )) as Record<string, unknown>[],
         originRows: (await this.activeBackend.all(
-          `SELECT id, label, reference, origin, source, status
+          `SELECT id, place_entity_id, label, reference, origin, source, status
              FROM person_origins WHERE person_id = ? ORDER BY id`,
           [id],
         )) as Record<string, unknown>[],
@@ -2209,7 +2235,8 @@ export class EntitySqliteRepository {
       'person_id',
     );
     const originByPerson = groupRowsByKey(
-      (await this.activeBackend.all(`SELECT id, person_id, label, reference, origin, source, status
+      (await this.activeBackend
+        .all(`SELECT id, person_id, place_entity_id, label, reference, origin, source, status
            FROM person_origins ORDER BY id`)) as Record<string, unknown>[],
       'person_id',
     );
@@ -3775,25 +3802,212 @@ export class EntitySqliteRepository {
             [recordId, now, parsed.rowId],
           );
           const label = nationalityName(row);
+          await this.rememberUnlinked('nationality-unlinked', entityId, label, !recordId, now);
+          changed += 1;
+        } else if (parsed.table === 'person_origins') {
+          if (recordId && kind !== 'place') continue;
+          const row = (await this.activeBackend.get(
+            `SELECT label FROM person_origins WHERE id = ? AND person_id = ? AND status = 'active'`,
+            [parsed.rowId, entityId],
+          )) as { label: string } | undefined;
+          if (!row) continue;
+          // The authority's id stays in `reference`; an old `#place-…` link goes.
           await this.activeBackend.run(
-            `DELETE FROM entity_decisions
-               WHERE entity_id = ? AND decision_type = 'nationality-unlinked' AND payload_json = ?`,
-            [entityId, label],
+            `UPDATE person_origins
+                SET place_entity_id = ?, updated_at = ?,
+                    reference = CASE WHEN reference LIKE '#%' THEN NULL ELSE reference END
+              WHERE id = ?`,
+            [recordId, now, parsed.rowId],
           );
-          if (!recordId) {
-            await this.activeBackend.run(
-              `INSERT INTO entity_decisions
-                   (entity_id, decision_type, payload_json, origin, created_at)
-                 VALUES (?, 'nationality-unlinked', ?, 'user', ?)`,
-              [entityId, label, now],
-            );
-          }
+          await this.rememberUnlinked('origin-unlinked', entityId, row.label, !recordId, now);
           changed += 1;
         }
       }
       if (changed > 0) await this.bumpEntity(entityId, now);
       return changed > 0;
     });
+  }
+
+  /** Note, or forget, that the user removed a link, so it is not proposed again. */
+  private async rememberUnlinked(
+    decision: 'nationality-unlinked' | 'origin-unlinked',
+    entityId: string,
+    label: string,
+    unlinked: boolean,
+    now: string,
+  ): Promise<void> {
+    await this.activeBackend.run(
+      'DELETE FROM entity_decisions WHERE entity_id = ? AND decision_type = ? AND payload_json = ?',
+      [entityId, decision, label],
+    );
+    if (!unlinked) return;
+    await this.activeBackend.run(
+      `INSERT INTO entity_decisions (entity_id, decision_type, payload_json, origin, created_at)
+         VALUES (?, ?, ?, 'user', ?)`,
+      [entityId, decision, label, now],
+    );
+  }
+
+  /**
+   * The place record for an authority place: the one that already holds one of
+   * its ids, or a new one with its coordinates, level, ids and dates.
+   */
+  async placeForAuthority(choice: PlaceChoice, now = nowIso()): Promise<string> {
+    for (const place of choice.places) {
+      const existing = await this.findEntityIdByAuthority('place', place.source, place.id);
+      if (existing) return existing;
+    }
+    const decision = importOriginPlace(
+      choice.places.map((place) => ({
+        source: place.source,
+        authId: place.id,
+        placeName: place.name,
+        geo: place.geo ?? undefined,
+        dates:
+          place.startYear == null && place.endYear == null
+            ? undefined
+            : [{ from: place.startYear, to: place.endYear }],
+      })),
+      DEFAULT_PLACE_PROXIMITY_KM,
+    );
+    const id = `place-${crypto.randomUUID()}`;
+    await this.createPopulatedEntity({
+      id,
+      kind: 'place',
+      description: choice.places.find((place) => place.description)?.description ?? null,
+      names: [{ text: choice.name, nameType: 'primary', isPrimary: true, origin: 'user' }],
+      authorities: choice.places.map((place) => ({
+        type: place.source,
+        value: place.id,
+        origin: 'authority' as const,
+        source: place.source,
+      })),
+      now,
+    });
+    await this.applyAuthorityBackfillPatch({
+      entityId: id,
+      storageMode: decision.storageMode,
+      geo: decision.geo
+        ? [{ source: decision.sourceEntries[0]!.source, ...decision.geo }]
+        : undefined,
+      sourceEntries: decision.sourceEntries,
+      now,
+    });
+    return id;
+  }
+
+  /**
+   * Places of origin with no link whose authority id names a place, gathered
+   * into the places they would be linked to.
+   */
+  private async planOriginLinks(lookup: PlaceLookup, entityId?: string) {
+    const rows = (await this.activeBackend.all(
+      `SELECT p.id, p.person_id AS entityId, p.label, p.reference, p.source
+         FROM person_origins p
+         JOIN entities e ON e.id = p.person_id AND e.deleted_at IS NULL
+         LEFT JOIN entities o ON o.id = p.place_entity_id AND o.deleted_at IS NULL
+         WHERE p.status = 'active' AND o.id IS NULL AND p.reference IS NOT NULL
+           ${entityId ? 'AND p.person_id = ?' : ''}
+         ORDER BY p.id`,
+      entityId ? [entityId] : [],
+    )) as {
+      id: number;
+      entityId: string;
+      label: string;
+      reference: string;
+      source: string | null;
+    }[];
+    const refused = new Set(
+      (
+        (await this.activeBackend.all(
+          `SELECT entity_id AS entityId, payload_json AS label FROM entity_decisions
+             WHERE decision_type = 'origin-unlinked'`,
+        )) as { entityId: string; label: string }[]
+      ).map((row) => `${row.entityId}\0${row.label}`),
+    );
+    const byRef = new Map<string, { ref: PlaceRef; rows: typeof rows }>();
+    for (const row of rows) {
+      const ref = placeRef(row.reference, row.source);
+      if (!ref || refused.has(`${row.entityId}\0${row.label}`)) continue;
+      const group = byRef.get(placeRefKey(ref));
+      if (group) group.rows.push(row);
+      else byRef.set(placeRefKey(ref), { ref, rows: [row] });
+    }
+
+    const plan: {
+      choice: PlaceChoice;
+      placeId: string | null;
+      rows: typeof rows;
+    }[] = [];
+    const missing: PlaceRef[] = [];
+    for (const { ref, rows: refRows } of byRef.values()) {
+      const placeId = await this.findEntityIdByAuthority('place', ref.source, ref.id);
+      if (!placeId) {
+        missing.push(ref);
+        continue;
+      }
+      const choice = {
+        name: refRows[0]!.label,
+        places: [{ ...ref, names: [], name: refRows[0]!.label } as unknown as AuthorityPlace],
+      };
+      plan.push({ choice, placeId, rows: refRows });
+    }
+    for (const choice of groupPlaces(await lookup(missing), DEFAULT_PLACE_PROXIMITY_KM)) {
+      const choiceRows = choice.places.flatMap(
+        (place) => byRef.get(placeRefKey(place))?.rows ?? [],
+      );
+      if (choiceRows.length > 0) plan.push({ choice, placeId: null, rows: choiceRows });
+    }
+    return plan;
+  }
+
+  private async linkOriginPlan(
+    plan: Awaited<ReturnType<EntitySqliteRepository['planOriginLinks']>>,
+    now: string,
+  ): Promise<{ written: number; people: Set<string> }> {
+    const people = new Set<string>();
+    let written = 0;
+    for (const { choice, placeId, rows } of plan) {
+      const id = placeId ?? (await this.placeForAuthority(choice, now));
+      await this.transaction(async () => {
+        for (const row of rows) {
+          await this.activeBackend.run(
+            'UPDATE person_origins SET place_entity_id = ?, updated_at = ? WHERE id = ?',
+            [id, now, row.id],
+          );
+          people.add(row.entityId);
+        }
+      });
+      written += 1;
+    }
+    return { written, people };
+  }
+
+  /** Link one person's places of origin that carry an authority id. */
+  async linkOriginsByAuthority(
+    lookup: PlaceLookup,
+    entityId: string,
+    now = nowIso(),
+  ): Promise<number> {
+    const { people } = await this.linkOriginPlan(await this.planOriginLinks(lookup, entityId), now);
+    for (const person of people) await this.bumpEntity(person, now);
+    return people.size;
+  }
+
+  /** One Auto-clean line for each place that unlinked origins name by id. */
+  private async linkableOrigins(lookup: PlaceLookup): Promise<AutoCleanPreviewItem[]> {
+    const items = (await this.planOriginLinks(lookup)).map(
+      ({ choice, placeId, rows }): AutoCleanPreviewItem => ({
+        action: 'linkOrigin',
+        entityId: rows[0]!.entityId,
+        text: placeId ? choice.name : [choice.name, choiceSummary(choice)].join(' · '),
+        rowId: null,
+        count: new Set(rows.map((row) => row.entityId)).size,
+        create: !placeId,
+        refs: choice.places.map(placeRefKey),
+      }),
+    );
+    return items.sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
   }
 
   /** Organisation records that have this name. */
@@ -4388,10 +4602,21 @@ export class EntitySqliteRepository {
         [parsed.rowId],
       )) as { person_id: string } | undefined;
       if (!row || row.person_id !== entityId) return false;
-      await this.activeBackend.run(
-        'UPDATE person_origins SET reference = ?, updated_at = ? WHERE id = ?',
-        [reference, now, parsed.rowId],
-      );
+      // A `#place-…` reference is a link: record it, and keep any authority id.
+      const target = reference.startsWith('#') ? reference.slice(1) : null;
+      if (target && (await this.getEntity(target))?.kind === 'place') {
+        await this.activeBackend.run(
+          `UPDATE person_origins
+              SET place_entity_id = ?, reference = COALESCE(reference, ?), updated_at = ?
+            WHERE id = ?`,
+          [target, reference, now, parsed.rowId],
+        );
+      } else {
+        await this.activeBackend.run(
+          'UPDATE person_origins SET reference = ?, updated_at = ? WHERE id = ?',
+          [reference, now, parsed.rowId],
+        );
+      }
       await this.bumpEntity(entityId, now);
       return true;
     });
@@ -4851,7 +5076,7 @@ export class EntitySqliteRepository {
    * `nan`, the invalid `n` + `an` pair, then leftover untyped names. A row is
    * listed once, as the change that actually removes or retypes it.
    */
-  async previewAutoCleanNames(): Promise<AutoCleanPreviewItem[]> {
+  async previewAutoCleanNames(lookup?: PlaceLookup): Promise<AutoCleanPreviewItem[]> {
     const rows = (await this.activeBackend.all(
       `SELECT id, entity_id AS entityId, text, name_type AS nameType,
               name_role AS nameRole, language, is_primary AS isPrimary
@@ -4955,6 +5180,7 @@ export class EntitySqliteRepository {
       ...(await this.duplicatePersonLabels()),
       ...(await this.linkableOffices()),
       ...(await this.linkableNationalities()),
+      ...(lookup ? await this.linkableOrigins(lookup) : []),
     ];
   }
 
@@ -5059,11 +5285,17 @@ export class EntitySqliteRepository {
   async applyAutoCleanPreview(
     items: readonly AutoCleanPreviewItem[],
     now = nowIso(),
+    lookup?: PlaceLookup,
   ): Promise<number> {
     const reasons: Record<
       Exclude<
         AutoCleanPreviewAction,
-        'promoteRomanization' | 'mergeDynasty' | 'mergeOrigin' | 'linkOffice' | 'linkNationality'
+        | 'promoteRomanization'
+        | 'mergeDynasty'
+        | 'mergeOrigin'
+        | 'linkOffice'
+        | 'linkNationality'
+        | 'linkOrigin'
       >,
       string
     > = {
@@ -5072,7 +5304,11 @@ export class EntitySqliteRepository {
       dropInvalidFamilyGiven: 'auto-clean-invalid-family-given',
       dropUntyped: 'auto-clean-untyped',
     };
-    return this.transaction(async () => {
+    // Place records are made through their own transactions, after this one.
+    const wanted = new Set(
+      items.filter((item) => item.action === 'linkOrigin').flatMap((item) => item.refs ?? []),
+    );
+    const written = await this.transaction(async () => {
       const touched = new Set<string>();
       const invalidPairs = new Set<string>();
       let written = 0;
@@ -5144,6 +5380,13 @@ export class EntitySqliteRepository {
       for (const entityId of touched) await this.bumpEntity(entityId, now);
       return written;
     });
+    if (!lookup || wanted.size === 0) return written;
+    const plan = (await this.planOriginLinks(lookup)).filter(({ choice }) =>
+      choice.places.some((place) => wanted.has(placeRefKey(place))),
+    );
+    const linked = await this.linkOriginPlan(plan, now);
+    for (const entityId of linked.people) await this.bumpEntity(entityId, now);
+    return written + linked.written;
   }
 
   /**
@@ -5338,6 +5581,10 @@ export class EntitySqliteRepository {
       'person_origins',
       'person_id',
       await sourceRows('person_origins', 'person_id'),
+      async (row) => {
+        const placeId = row.place_entity_id ? String(row.place_entity_id) : null;
+        return { ...row, place_entity_id: (await entityExists(placeId)) ? placeId : null };
+      },
     );
     await insertRows('person_titles', 'person_id', await sourceRows('person_titles', 'person_id'));
     await insertRows(

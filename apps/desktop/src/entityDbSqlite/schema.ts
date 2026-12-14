@@ -8,7 +8,7 @@
 
 import type { EntityDbBackend } from './backend';
 
-export const ENTITY_DB_SCHEMA_VERSION = 15;
+export const ENTITY_DB_SCHEMA_VERSION = 16;
 
 const migration1 = `
 CREATE TABLE IF NOT EXISTS entities (
@@ -782,6 +782,27 @@ DROP TABLE migration15_authority_drops;
 DROP TABLE migration15_authority_keys;
 `;
 
+/**
+ * A place of origin can link to a place record. The column is separate from
+ * `reference`, which keeps the authority's id. Links written earlier as
+ * `#place-…` references are copied into it.
+ */
+const migration16 = `
+UPDATE person_origins SET place_entity_id = substr(reference, 2)
+  WHERE reference LIKE '#%'
+    AND EXISTS (SELECT 1 FROM entities
+                 WHERE entities.id = substr(person_origins.reference, 2) AND entities.kind = 'place');
+`;
+
+/** Columns a migration adds before its SQL runs, if they are not there yet. */
+const ADDED_COLUMNS: Record<number, { table: string; column: string; definition: string }> = {
+  16: {
+    table: 'person_origins',
+    column: 'place_entity_id',
+    definition: 'place_entity_id TEXT REFERENCES entities(id) ON DELETE SET NULL',
+  },
+};
+
 /** Exported for tests that need to seed a database at a specific pre-migration schema version. */
 export const migrations: Record<number, string> = {
   1: migration1,
@@ -799,6 +820,7 @@ export const migrations: Record<number, string> = {
   13: migration13,
   14: migration14,
   15: migration15,
+  16: migration16,
 };
 
 /**
@@ -832,6 +854,15 @@ export async function applyEntityDbMigrations(db: EntityDbBackend): Promise<void
       // its own logical connection, so raw transaction-control statements
       // don't reliably span multiple exec() calls the way transaction() does.
       await db.transaction(async (tx) => {
+        // Migrations must be safe to run again, and SQLite has no
+        // `ADD COLUMN IF NOT EXISTS`.
+        const added = ADDED_COLUMNS[version];
+        const columns = added
+          ? ((await tx.all(`PRAGMA table_info(${added.table});`)) as { name: string }[])
+          : [];
+        if (added && !columns.some((column) => column.name === added.column)) {
+          await tx.exec(`ALTER TABLE ${added.table} ADD COLUMN ${added.definition};`);
+        }
         await tx.exec(sql);
         if (isRebuild) {
           const violations = await tx.all('PRAGMA foreign_key_check;');

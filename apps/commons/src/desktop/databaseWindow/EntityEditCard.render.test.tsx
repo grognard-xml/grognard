@@ -183,3 +183,64 @@ describe('EntityReadingCard sources', () => {
     expect(screen.getByText('badge:cbdb')).toBeTruthy();
   });
 });
+
+describe('EntityEditCard places of origin', () => {
+  const choice = {
+    name: '河東郡',
+    places: [{ source: 'CHGIS', id: '1', name: '河東郡', level: '郡' }],
+  };
+  const renderOrigin = () => {
+    const store = {
+      sqliteAddPersonLabel: jest
+        .fn()
+        .mockResolvedValue({ status: 'added', key: 'person_origins:1' }),
+      sqliteSetRecordLink: jest.fn().mockResolvedValue(true),
+      sqliteSearchPlaces: jest.fn().mockResolvedValue([choice]),
+      sqlitePlaceForAuthority: jest.fn().mockResolvedValue('place-a'),
+    };
+    render(
+      <EntityEditCard
+        entity={{ ...person, assertions: [] } as EntitySummary}
+        store={store as unknown as EntityFieldStore}
+        resetToken={0}
+        onStatus={jest.fn()}
+        onSaved={jest.fn().mockResolvedValue(undefined)}
+        onUndoable={jest.fn()}
+        projectLang="zh"
+        onReview={jest.fn()}
+      />,
+    );
+    const field = screen.getByRole('combobox', {
+      name: 'LWC.desktop.database_window.add_row',
+    });
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: '河東' } });
+    return { store, field };
+  };
+
+  it('keeps what is typed as text', async () => {
+    const { store, field } = renderOrigin();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() =>
+      expect(store.sqliteAddPersonLabel).toHaveBeenCalledWith({
+        entityId: 'person-1',
+        kind: 'origin',
+        text: '河東',
+      }),
+    );
+    expect(store.sqliteSetRecordLink).not.toHaveBeenCalled();
+  });
+
+  it('adds a place the authorities know, and links it', async () => {
+    const { store } = renderOrigin();
+    fireEvent.click(await screen.findByRole('option', { name: /河東郡/ }));
+    await waitFor(() =>
+      expect(store.sqliteSetRecordLink).toHaveBeenCalledWith({
+        entityId: 'person-1',
+        keys: ['person_origins:1'],
+        recordId: 'place-a',
+      }),
+    );
+    expect(store.sqlitePlaceForAuthority).toHaveBeenCalledWith(choice);
+  });
+});
