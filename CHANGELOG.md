@@ -1391,3 +1391,10 @@ The last step of an import (and `finalize_body` run over a file already in the p
 - **Auto-clean** lists roles whose stored reference names an office record, so you can link them after checking the list. A Norbert or CBDB number is used only when that office has the same name as the role. New imports link these roles themselves.
 - Merging two offices moves the roles linked to the one you drop onto the one you keep.
 - Nationalities can link to organisation records. In the edit form, pick a record or create one; on the record card a linked nationality opens it. **Auto-clean** lists one line for each nationality name, which makes the organisation record if there is none and links everyone with that name. A link you remove is not proposed again, and new imports link to a record with exactly the same name.
+
+### Database window: link places of origin to place records
+
+- A place of origin can stay as text or link to a place record, and a linked one opens it from the record card.
+- Typing a place of origin offers your place records and the places the installed CBDB, CHGIS, and DILA packs know by that name, with level, dates, and description; those that existed in the person's lifetime come first. Choosing an authority place makes the record. Press Enter to keep what you typed as text, or create a new place.
+- Places of origin that carry a CBDB, DILA, or Wikidata ID are linked automatically on import. For those already in the database, **Auto-clean** lists one line for each place. A name alone never links a place, and a link you remove is not proposed again.
+- The authority's ID is kept when a place is linked. This upgrades the database format, so older versions of Grognard can no longer open the database.
