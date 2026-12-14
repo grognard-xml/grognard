@@ -1372,3 +1372,22 @@ The last step of an import (and `finalize_body` run over a file already in the p
 - **Backfill** and **Auto-clean** now show what they will change before writing anything. Each change has a checkbox, ticked to start; untick any you don't want, or use Select all / Select none, then Apply. Only the ticked changes are written. Unticking a record that Backfill would create also drops every change to that record. Auto-clean writes exactly the list you saw and skips any name that changed in the meantime.
 - Preview lines are in your interface language, dates follow its format (前551年 in Chinese and Japanese), merges name the records instead of their IDs, and long previews scroll smoothly.
 - Changing the text of an office, dynasty, or place of origin that came from an authority now makes it yours, so unlinking that authority no longer removes your correction.
+
+### Database window: names one row at a time, with authority review in the edit form
+
+- The edit form no longer shows a blank field for every name type. It lists only the names the record has, each with its type, and one empty row to add another. In a type field you can type to filter the list or scroll it, and a record can have several names of the same type. Types show their local term in Chinese, Japanese, and Tibetan projects, such as Courtesy name (字). A translation also asks for its language.
+- The edit form now shows authority badges beside names, the description, dynasties, places of origin, and offices, with ✓ to accept and ✗ to reject a value that is still waiting. Values without a row of their own there, such as dates, titles, and authority IDs, are in the **From authorities** list at the end of the form, along with what you rejected. Before, choosing Edit hid all of this.
+- Changing the type of a name changes only that row, not the primary name or the same text under another type.
+- A dynasty, place of origin, or office stored more than once is now one row in the edit form. Changing, clearing, accepting, or rejecting it applies to every copy.
+- Importing no longer stores a Norbert dynasty twice. Most people with a dynasty had two copies of it, written under two spellings of the source.
+- **Auto-clean** now lists duplicate dynasties and places of origin already in the database, so you can merge them after checking the list. Your own and accepted values are kept, and the same value from two different authorities is left as it is.
+- The Database window now says **Nationalities** where it said Dynasties, as the editor's database panel does.
+- The record card shows which authority each name, nationality, place of origin, role, and description came from, and keeps showing it after you accept the value. Before, accepting emptied **From authorities** and left no sign of the source on the card.
+- The **Auto-clean** preview has one checkbox for each kind of change, such as duplicate nationalities or role links, so you can apply one kind and leave the rest.
+
+### Database window: link roles and nationalities to records
+
+- A role can be linked to an office record, or left as text. In the edit form, the link button searches the office records or creates one, and a linked role shows the record beside it. Click a linked role, in the form or on the record card, to open the office, and use **Back to** to return.
+- **Auto-clean** lists roles whose stored reference names an office record, so you can link them after checking the list. A Norbert or CBDB number is used only when that office has the same name as the role. New imports link these roles themselves.
+- Merging two offices moves the roles linked to the one you drop onto the one you keep.
+- Nationalities can link to organisation records. In the edit form, pick a record or create one; on the record card a linked nationality opens it. **Auto-clean** lists one line for each nationality name, which makes the organisation record if there is none and links everyone with that name. A link you remove is not proposed again, and new imports link to a record with exactly the same name.
