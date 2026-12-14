@@ -1,3 +1,4 @@
+import { canonicalNationalityLabel } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/dynastyCrosswalk';
 import type { EntitySummary } from '../../../../../packages/cwrc-leafwriter/src/autoTagging/entityOps';
 import {
   ALL_NAME_TYPES,
@@ -497,8 +498,13 @@ export function repeatableRows(entity: EntitySummary, kind: RepeatableKind): Rep
   const element = REPEATABLE_ELEMENT[kind];
   const byText = new Map<string, RepeatableRow>();
   for (const assertion of entity.assertions) {
-    const text = assertion.value.trim();
-    if (assertion.element !== element || assertion.status !== 'active' || !text) continue;
+    if (assertion.element !== element || assertion.status !== 'active') continue;
+    // 唐 and 唐朝 are one nationality, so one row.
+    const text =
+      kind === 'dynasty'
+        ? canonicalNationalityLabel(assertion.source, assertion.ref, assertion.value)
+        : assertion.value.trim();
+    if (!text) continue;
     const row = byText.get(text);
     if (row) {
       row.keys.push(assertion.key);

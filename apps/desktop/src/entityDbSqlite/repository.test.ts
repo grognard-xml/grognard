@@ -2360,7 +2360,7 @@ describe('Phase 5: persisted place clusters (admin level, source-entry dates, st
     expect(await repository.acceptAdminLevelAssertion('place-cluster-2', chgisKey)).toBe(true);
     const summary = await repository.getPanelSummary('place-cluster-2');
     // Accepted candidate is promoted to origin='user' and wins selection…
-    expect(summary?.adminLevel).toEqual({ level: 'zhou', source: null });
+    expect(summary?.adminLevel).toEqual({ level: 'zhou', source: 'CHGIS' });
     // …the other authority candidate (CBDB) is left in place, still visible/rejectable.
     expect(
       await repository.backend.get('SELECT COUNT(*) AS count FROM place_admin_levels'),
@@ -2801,5 +2801,59 @@ describe('EntitySqliteRepository place of origin links', () => {
     await repository.linkOriginsByAuthority(lookup, 'person-a');
 
     expect(await origin('person-a')).toMatchObject({ link: null, ref: '14693' });
+  });
+});
+
+describe('EntitySqliteRepository places of origin decided by group', () => {
+  let repository: EntitySqliteRepository;
+  const person = async (id: string, nationality: string, ref?: string) => {
+    await repository.createEntity({ id, kind: 'person' });
+    await repository.addName({
+      entityId: id,
+      text: id,
+      nameType: 'primary',
+      isPrimary: true,
+      origin: 'user',
+    });
+    await repository.addPersonLabel(id, 'dynasty', nationality);
+    await repository.addOrigin({ entityId: id, label: '河東', source: 'CBDB', ref });
+  };
+  const groups = async () => (await repository.originGroups({ op: 'list' })).groups!;
+  const members = async () =>
+    (await repository.originGroups({ op: 'members', label: '河東', nationality: '唐' })).members!;
+
+  beforeEach(async () => {
+    repository = await EntitySqliteRepository.open(':memory:');
+    await person('person-a', '唐');
+    await person('person-b', '唐');
+    await person('person-c', '晉');
+    // An entry with an authority id is linked by the id, not by its group.
+    await person('person-d', '唐', '14693');
+    await repository.createEntity({ id: 'place-a', kind: 'place' });
+  });
+  afterEach(async () => repository.close());
+
+  it('groups name-only origins by name and nationality and links the ticked ones', async () => {
+    expect(await groups()).toEqual([
+      { label: '河東', nationality: '唐', count: 2 },
+      { label: '河東', nationality: '晉', count: 1 },
+    ]);
+    const [first] = await members();
+
+    await repository.originGroups({ op: 'link', rowIds: first!.rowIds, placeId: 'place-a' });
+    expect((await members()).map((member) => member.name)).toEqual(['person-b']);
+
+    await repository.originGroups({ op: 'undo', rowIds: first!.rowIds });
+    expect((await members()).map((member) => member.name)).toEqual(['person-a', 'person-b']);
+  });
+
+  it('stops asking about entries kept as text, until undone', async () => {
+    const rowIds = (await members()).flatMap((member) => member.rowIds);
+
+    await repository.originGroups({ op: 'keepText', rowIds });
+    expect(await members()).toEqual([]);
+
+    await repository.originGroups({ op: 'undo', rowIds });
+    expect(await members()).toHaveLength(2);
   });
 });

@@ -46,7 +46,11 @@ import {
   type SqliteValueStatus,
   type AutoCleanPreviewAction,
 } from './repository';
-import type { PlaceChoice } from '../../../../packages/cwrc-leafwriter/src/autoTagging/originPlaceMatch';
+import type {
+  OriginGroupRequest,
+  OriginGroupResponse,
+  PlaceChoice,
+} from '../../../../packages/cwrc-leafwriter/src/autoTagging/originPlaceMatch';
 
 export interface EntitySqliteReadRequest {
   databasePath: string;
@@ -980,13 +984,39 @@ export async function applyEntitySqliteAuthorityBackfillPatch(
   return result;
 }
 
+/**
+ * Link imported places of origin that carry an authority id: those of the
+ * people named, or everyone's after a whole-database import. A failure never
+ * fails the import.
+ */
+async function linkImportedOrigins(
+  repository: EntitySqliteRepository,
+  lookup?: PlaceLookup,
+  entityIds?: readonly string[],
+): Promise<void> {
+  if (!lookup) return;
+  try {
+    for (const entityId of entityIds ?? [undefined]) {
+      await repository.linkOriginsByAuthority(lookup, entityId);
+    }
+  } catch (error) {
+    console.warn('[entity-db] could not link places of origin', error);
+  }
+}
+
 export async function reconcileEntitySqliteXmlExtractedData(
   request: XmlExtractedRefreshInput & { databasePath: string },
+  lookup?: PlaceLookup,
 ): Promise<XmlExtractedRefreshResult> {
   if (!validDatabasePath(request.databasePath))
     throw new Error('Invalid entity SQLite database path.');
   const { databasePath: _databasePath, ...input } = request;
-  return (await repositoryFor(request.databasePath)).reconcileXmlExtractedData(input);
+  const repository = await repositoryFor(request.databasePath);
+  const result = await repository.reconcileXmlExtractedData(input);
+  await linkImportedOrigins(repository, lookup, [
+    ...new Set(input.wrappers.map((wrapper) => wrapper.entityId)),
+  ]);
+  return result;
 }
 
 export async function getEntitySqliteContentHash(request: {
@@ -1201,12 +1231,14 @@ export async function exportEntitySqliteXml(
 
 export async function importEntitySqliteXml(
   request: EntitySqliteImportXmlRequest,
+  lookup?: PlaceLookup,
 ): Promise<XmlImportReport> {
   if (!validDatabasePath(request.databasePath))
     throw new Error('Invalid entity SQLite database path.');
-  return importEntitiesXml(await repositoryFor(request.databasePath), request.xml, {
-    replace: true,
-  });
+  const repository = await repositoryFor(request.databasePath);
+  const report = await importEntitiesXml(repository, request.xml, { replace: true });
+  await linkImportedOrigins(repository, lookup);
+  return report;
 }
 
 export async function closeEntitySqliteReadRepositories(): Promise<void> {
@@ -1235,4 +1267,14 @@ export async function placeForAuthorityEntitySqlite(
   if (!validDatabasePath(request.databasePath))
     throw new Error('Invalid entity SQLite database path.');
   return (await repositoryFor(request.databasePath)).placeForAuthority(request.choice);
+}
+
+export type EntitySqliteOriginGroupsRequest = OriginGroupRequest & { databasePath: string };
+
+export async function originGroupsEntitySqlite(
+  request: EntitySqliteOriginGroupsRequest,
+): Promise<OriginGroupResponse> {
+  if (!validDatabasePath(request.databasePath))
+    throw new Error('Invalid entity SQLite database path.');
+  return (await repositoryFor(request.databasePath)).originGroups(request);
 }

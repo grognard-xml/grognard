@@ -77,6 +77,7 @@ export function RecordPicker({
   busy,
   onPick,
   onPlain,
+  alwaysOpen,
   onClose,
 }: {
   kind: RecordKind;
@@ -89,6 +90,8 @@ export function RecordPicker({
   busy?: boolean;
   onPick: (pick: RecordPick) => void;
   onPlain?: (text: string) => void;
+  /** Keep the list up, for a picker opened from a button. */
+  alwaysOpen?: boolean;
   onClose?: () => void;
 }) {
   const { t } = useTranslation();
@@ -116,10 +119,9 @@ export function RecordPicker({
 
   return (
     <Autocomplete<RecordPick, false, false, true>
-      // Without free text the list is the point of opening the picker.
-      open={onPlain ? undefined : true}
+      open={alwaysOpen ? true : undefined}
       freeSolo
-      autoHighlight={!onPlain}
+      autoHighlight={alwaysOpen}
       disabled={busy}
       size="small"
       options={options}

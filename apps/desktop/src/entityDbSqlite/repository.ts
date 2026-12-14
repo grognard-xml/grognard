@@ -7,6 +7,10 @@ import {
   placeRef,
   placeRefKey,
   type AuthorityPlace,
+  type OriginGroup,
+  type OriginGroupMember,
+  type OriginGroupRequest,
+  type OriginGroupResponse,
   type PlaceChoice,
   type PlaceRef,
 } from '../../../../packages/cwrc-leafwriter/src/autoTagging/originPlaceMatch';
@@ -3983,10 +3987,10 @@ export class EntitySqliteRepository {
     return { written, people };
   }
 
-  /** Link one person's places of origin that carry an authority id. */
+  /** Link places of origin that carry an authority id: one person's, or everyone's. */
   async linkOriginsByAuthority(
     lookup: PlaceLookup,
-    entityId: string,
+    entityId?: string,
     now = nowIso(),
   ): Promise<number> {
     const { people } = await this.linkOriginPlan(await this.planOriginLinks(lookup, entityId), now);
@@ -4008,6 +4012,131 @@ export class EntitySqliteRepository {
       }),
     );
     return items.sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
+  }
+
+  /**
+   * Places of origin that are only a name (no link, no authority id), with the
+   * person's nationality, which with the name is what a user decides on.
+   */
+  private async nameOnlyOrigins() {
+    const rows = (await this.activeBackend.all(
+      `SELECT p.id AS rowId, p.person_id AS entityId, p.label, p.reference, p.source
+         FROM person_origins p
+         JOIN entities e ON e.id = p.person_id AND e.deleted_at IS NULL
+         LEFT JOIN entities o ON o.id = p.place_entity_id AND o.deleted_at IS NULL
+         WHERE p.status = 'active' AND o.id IS NULL
+         ORDER BY p.id`,
+    )) as {
+      rowId: number;
+      entityId: string;
+      label: string;
+      reference: string | null;
+      source: string | null;
+    }[];
+    const refused = new Set(
+      (
+        (await this.activeBackend.all(
+          `SELECT entity_id AS entityId, payload_json AS label FROM entity_decisions
+             WHERE decision_type = 'origin-unlinked'`,
+        )) as { entityId: string; label: string }[]
+      ).map((row) => `${row.entityId}\0${row.label}`),
+    );
+    const nationality = new Map<string, string>();
+    for (const row of (await this.activeBackend.all(
+      `SELECT person_id AS entityId, label, reference, source FROM person_nationalities
+         WHERE status = 'active' ORDER BY id`,
+    )) as (NationalityNameRow & { entityId: string })[]) {
+      if (!nationality.has(row.entityId)) nationality.set(row.entityId, nationalityName(row));
+    }
+    return rows
+      .filter(
+        (row) =>
+          !placeRef(row.reference, row.source) && !refused.has(`${row.entityId}\0${row.label}`),
+      )
+      .map((row) => ({ ...row, nationality: nationality.get(row.entityId) ?? null }));
+  }
+
+  /** The decide-once screen: its groups, one group's people, and its decisions. */
+  async originGroups(request: OriginGroupRequest, now = nowIso()): Promise<OriginGroupResponse> {
+    if (request.op === 'list') {
+      const groups = new Map<string, OriginGroup & { people: Set<string> }>();
+      for (const row of await this.nameOnlyOrigins()) {
+        const key = `${row.label}\0${row.nationality ?? ''}`;
+        let group = groups.get(key);
+        if (!group) {
+          group = { label: row.label, nationality: row.nationality, count: 0, people: new Set() };
+          groups.set(key, group);
+        }
+        group.people.add(row.entityId);
+        group.count = group.people.size;
+      }
+      return {
+        groups: [...groups.values()]
+          .map(({ label, nationality, count }) => ({ label, nationality, count }))
+          .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh-Hant')),
+      };
+    }
+    if (request.op === 'members') {
+      const members = new Map<string, OriginGroupMember>();
+      for (const row of await this.nameOnlyOrigins()) {
+        if (row.label !== request.label || row.nationality !== request.nationality) continue;
+        const known = members.get(row.entityId);
+        if (known) {
+          known.rowIds.push(row.rowId);
+          continue;
+        }
+        const name = (await this.activeBackend.get(
+          `SELECT text FROM entity_names WHERE entity_id = ? AND status = 'active'
+             ORDER BY is_primary DESC, id LIMIT 1`,
+          [row.entityId],
+        )) as { text: string } | undefined;
+        const years = (await this.activeBackend.all(
+          `SELECT date_kind AS kind, start_year AS year FROM entity_dates
+             WHERE entity_id = ? AND status = 'active' AND date_kind IN ('birth', 'death')`,
+          [row.entityId],
+        )) as { kind: string; year: number | null }[];
+        members.set(row.entityId, {
+          rowIds: [row.rowId],
+          entityId: row.entityId,
+          name: name?.text ?? row.entityId,
+          startYear: years.find((date) => date.kind === 'birth')?.year ?? null,
+          endYear: years.find((date) => date.kind === 'death')?.year ?? null,
+        });
+      }
+      return { members: [...members.values()] };
+    }
+    if (request.op === 'link') {
+      const place = await this.getEntity(request.placeId);
+      if (!place || place.deletedAt || place.kind !== 'place') return { changed: 0 };
+    }
+    let changed = 0;
+    await this.transaction(async () => {
+      for (const rowId of request.rowIds) {
+        const row = (await this.activeBackend.get(
+          `SELECT person_id AS entityId, label FROM person_origins
+             WHERE id = ? AND status = 'active'`,
+          [rowId],
+        )) as { entityId: string; label: string } | undefined;
+        if (!row) continue;
+        if (request.op !== 'keepText') {
+          await this.activeBackend.run(
+            'UPDATE person_origins SET place_entity_id = ?, updated_at = ? WHERE id = ?',
+            [request.op === 'link' ? request.placeId : null, now, rowId],
+          );
+        }
+        // Keeping a name as text is remembered; linking or undoing forgets it.
+        await this.rememberUnlinked(
+          'origin-unlinked',
+          row.entityId,
+          row.label,
+          request.op === 'keepText',
+          now,
+        );
+        await this.bumpEntity(row.entityId, now);
+        changed += 1;
+      }
+    });
+    return { changed };
   }
 
   /** Organisation records that have this name. */
@@ -4518,7 +4647,7 @@ export class EntitySqliteRepository {
       }
       await this.activeBackend.run(
         `UPDATE entity_dates
-           SET origin = 'user', source = NULL, status = 'active', updated_at = ?
+           SET origin = 'user', status = 'active', updated_at = ?
            WHERE id = ?`,
         [now, parsed.rowId],
       );
@@ -4545,7 +4674,7 @@ export class EntitySqliteRepository {
       }
       await this.activeBackend.run(
         `UPDATE place_locations
-           SET origin = 'user', source = NULL, status = 'active', updated_at = ?
+           SET origin = 'user', status = 'active', updated_at = ?
            WHERE id = ?`,
         [now, parsed.rowId],
       );
@@ -4573,7 +4702,7 @@ export class EntitySqliteRepository {
       }
       await this.activeBackend.run(
         `UPDATE place_admin_levels
-           SET origin = 'user', source = NULL, status = 'active', updated_at = ?
+           SET origin = 'user', status = 'active', updated_at = ?
            WHERE id = ?`,
         [now, parsed.rowId],
       );
@@ -4652,7 +4781,7 @@ export class EntitySqliteRepository {
       }
       await this.activeBackend.run(
         `UPDATE entity_metadata
-           SET origin = 'user', source = NULL, status = 'active', updated_at = ?
+           SET origin = 'user', status = 'active', updated_at = ?
            WHERE id = ?`,
         [now, parsed.rowId],
       );

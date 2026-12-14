@@ -263,3 +263,49 @@ describe('entity XML codec', () => {
     await reimported.close();
   });
 });
+
+describe('record links through XML', () => {
+  it('writes each link and restores it, keeping the authority id and removed links', async () => {
+    const first = await EntitySqliteRepository.open(':memory:');
+    await first.createEntity({ id: 'person-a', kind: 'person' });
+    await first.createEntity({ id: 'place-a', kind: 'place' });
+    await first.createEntity({ id: 'org-a', kind: 'org' });
+    await first.addName({
+      entityId: 'person-a',
+      text: '柳宗元',
+      nameType: 'primary',
+      isPrimary: true,
+      origin: 'user',
+    });
+    await first.addOrigin({ entityId: 'person-a', label: '河東', source: 'CBDB', ref: '14693' });
+    await first.addPersonLabel('person-a', 'dynasty', '唐');
+    const values = async (repository: EntitySqliteRepository) => {
+      const { assertions } = (await repository.getPanelSummary('person-a'))!;
+      return ['placeName', 'nationality'].map((element) =>
+        assertions.find((assertion) => assertion.element === element)!,
+      );
+    };
+    const [origin, nationality] = await values(first);
+    await first.setRecordLink('person-a', [origin!.key], 'place-a');
+    await first.setRecordLink('person-a', [nationality!.key], 'org-a');
+
+    const xml = await exportEntitiesXml(first, { databaseId: 'links-test' });
+    const second = await EntitySqliteRepository.open(':memory:');
+    await importEntitiesXml(second, xml);
+
+    const [restoredOrigin, restoredNationality] = await values(second);
+    expect(restoredOrigin).toMatchObject({ link: 'place-a', ref: '14693' });
+    expect(restoredNationality).toMatchObject({ link: 'org-a' });
+
+    // A removed link stays removed after another round trip.
+    await second.setRecordLink('person-a', [restoredNationality!.key], null);
+    const third = await EntitySqliteRepository.open(':memory:');
+    await importEntitiesXml(third, await exportEntitiesXml(second, { databaseId: 'links-test' }));
+    expect((await values(third))[1]!.link).toBeNull();
+    expect((await third.previewAutoCleanNames()).map((item) => item.action)).not.toContain(
+      'linkNationality',
+    );
+
+    await Promise.all([first.close(), second.close(), third.close()]);
+  });
+});

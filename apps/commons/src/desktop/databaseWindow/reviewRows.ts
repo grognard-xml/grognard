@@ -110,25 +110,47 @@ function addSource(sources: string[], source: string | null | undefined): void {
   if (!sources.some((existing) => existing.toLowerCase() === name)) sources.push(source);
 }
 
+/** A value as the card shows it: a nationality goes by its preferred label. */
+function shownValue(field: ReviewField, assertion: EntityAssertionSummary): string {
+  return field === 'dynasty'
+    ? canonicalNationalityLabel(assertion.source, assertion.ref, assertion.value)
+    : assertion.value.trim();
+}
+
+/** What makes two stored rows the same datum. */
+function datumKey(field: ReviewField, assertion: EntityAssertionSummary): string {
+  const authorityType = field === 'authority' ? (assertion.ref?.trim() ?? '') : '';
+  const precision = assertion.precision?.trim() ?? '';
+  return [field, authorityType, precision, shownValue(field, assertion)].join('\0');
+}
+
 /**
  * Active and rejected values from an authority, grouped by field and value.
  * A value the user accepted is `origin = 'user'` and leaves the list; XML
- * values come from the user's own documents and are not listed. Fields that
- * do not belong to the entity's kind (a birth date on a place) are left out.
+ * values come from the user's own documents and are not listed, nor is an
+ * authority's copy of a value already accepted. Fields that do not belong to the entity's kind (a birth date on a place) are left out.
  */
 export function reviewRows(entity: EntitySummary): ReviewGroups {
   const allowed = FIELDS_BY_KIND[entity.kind] ?? FIELDS_BY_KIND.thing;
   const groups = new Map<string, ReviewRow & { status: string }>();
+  const accepted = new Set<string>();
+  for (const assertion of entity.assertions) {
+    if (assertion.origin !== 'user' || assertion.status !== 'active') continue;
+    const field = reviewFieldOf(assertion);
+    if (field) accepted.add(datumKey(field, assertion));
+  }
   for (const assertion of entity.assertions) {
     if (assertion.origin !== 'authority') continue;
     if (assertion.status !== 'active' && assertion.status !== 'rejected') continue;
     const field = reviewFieldOf(assertion);
     if (!field || !allowed.has(field)) continue;
-    const value = assertion.value.trim();
+    const value = shownValue(field, assertion);
     if (!value) continue;
+    const datum = datumKey(field, assertion);
+    if (assertion.status === 'active' && accepted.has(datum)) continue;
     const authorityType = field === 'authority' ? (assertion.ref?.trim() ?? null) : null;
     const precision = assertion.precision?.trim() || null;
-    const id = [assertion.status, field, authorityType ?? '', precision ?? '', value].join('\0');
+    const id = `${assertion.status}\0${datum}`;
     const source = assertion.source?.split(':')[0]?.trim() || authorityType;
     const group = groups.get(id);
     if (group) {
@@ -164,6 +186,42 @@ export function reviewYear(value: string): number | null {
   return Number.isFinite(year) ? year : null;
 }
 
+/** The authorities that wrote one name, accepted or not. */
+function nameSources(entity: EntitySummary, text: string): string[] {
+  const sources: string[] = [];
+  for (const assertion of entity.assertions) {
+    if (assertion.status !== 'active' || assertion.value.trim() !== text) continue;
+    if (reviewFieldOf(assertion) === 'name') {
+      addSource(sources, assertion.source?.split(':')[0]?.trim());
+    }
+  }
+  return sources;
+}
+
+/**
+ * A family name is usually split off a full name, so the import stores no
+ * authority on it. It came from an authority that gave both a given name and
+ * the full name made of the two.
+ */
+function familyNameSources(entity: EntitySummary, value: string): string[] {
+  const named = (type: 'family' | 'given') =>
+    entity.nameEntries.filter((entry) => entry.type === type).map((entry) => entry.text.trim());
+  const imported = entity.assertions.some(
+    (assertion) => assertion.origin === 'authority' && assertion.value.trim() === value,
+  );
+  if (!imported || !named('family').includes(value)) return [];
+  const sources: string[] = [];
+  for (const given of named('given')) {
+    const full = [`${value}${given}`, `${value} ${given}`, `${given} ${value}`].flatMap((name) =>
+      nameSources(entity, name),
+    );
+    for (const source of nameSources(entity, given)) {
+      if (full.includes(source)) addSource(sources, source);
+    }
+  }
+  return sources;
+}
+
 /**
  * For one value shown in the edit form: the authorities it came from, accepted
  * or not, and what is still waiting for accept or reject.
@@ -180,9 +238,12 @@ export function valueProvenance(
   const sources: string[] = [];
   for (const source of matching.flatMap((row) => row.sources)) addSource(sources, source);
   for (const assertion of entity.assertions) {
-    if (assertion.status !== 'active' || assertion.value.trim() !== target) continue;
-    if (reviewFieldOf(assertion) !== field) continue;
+    if (assertion.status !== 'active' || reviewFieldOf(assertion) !== field) continue;
+    if (shownValue(field, assertion) !== target) continue;
     addSource(sources, assertion.source?.split(':')[0]?.trim());
+  }
+  if (field === 'name' && sources.length === 0) {
+    sources.push(...familyNameSources(entity, target));
   }
   return { sources, pending: matching };
 }
@@ -197,11 +258,8 @@ export function valueSources(entity: EntitySummary, field: ReviewField, value: s
   const target = value.trim();
   for (const assertion of entity.assertions) {
     if (assertion.status !== 'active' || reviewFieldOf(assertion) !== field) continue;
-    const stored =
-      field === 'dynasty'
-        ? canonicalNationalityLabel(assertion.source, assertion.ref, assertion.value)
-        : assertion.value.trim();
-    if (stored === target) addSource(sources, assertion.source?.split(':')[0]?.trim());
+    if (shownValue(field, assertion) === target)
+      addSource(sources, assertion.source?.split(':')[0]?.trim());
   }
   return sources;
 }

@@ -725,12 +725,12 @@ export function EntityEditCard({
   /** All waiting rows for one value, accepted or rejected together. */
   const review = (action: ReviewAction, rows: ReviewRow[]) =>
     onReview(action, { ...rows[0]!, keys: rows.flatMap((row) => row.keys) });
-  const controls = (field: ReviewField, value: string) => {
+  const controls = (field: ReviewField, value: string, showSources = true) => {
     const { sources, pending: waiting } = provenance(field, value);
     return (
       <ValueControls
         value={value}
-        sources={sources}
+        sources={showSources ? sources : []}
         busy={reviewBusy}
         onAccept={waiting.length ? () => review('accept', waiting) : undefined}
         onRemove={waiting.length ? () => review('reject', waiting) : undefined}
@@ -882,7 +882,7 @@ export function EntityEditCard({
               run(entity.names[0] ?? '', draft, writePrimaryName, atFocus)
             }
           />
-          {controls('name', entity.names[0] ?? '')}
+          {controls('name', entity.names[0] ?? '', false)}
         </Stack>
       </EditRow>
       <EditRow label={t(`${SIDEBAR}.name_types.romanization`)}>

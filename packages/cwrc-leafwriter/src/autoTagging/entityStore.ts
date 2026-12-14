@@ -1,4 +1,4 @@
-import type { PlaceChoice } from './originPlaceMatch';
+import type { OriginGroupRequest, OriginGroupResponse, PlaceChoice } from './originPlaceMatch';
 import {
   makeDeleteSuggestion,
   makeMergeSuggestion,
@@ -356,6 +356,9 @@ export interface EntityFileApi {
     startYear?: number | null;
     endYear?: number | null;
   }) => Promise<PlaceChoice[]>;
+  entitySqliteOriginGroups?: (
+    input: OriginGroupRequest & { databasePath: string },
+  ) => Promise<OriginGroupResponse>;
   entitySqlitePlaceForAuthority?: (input: {
     databasePath: string;
     choice: PlaceChoice;
@@ -1250,6 +1253,11 @@ export class EntityStore {
     return (await this.api.entitySqliteSearchPlaces?.(input)) ?? [];
   }
 
+  async sqliteOriginGroups(request: OriginGroupRequest): Promise<OriginGroupResponse> {
+    if (!this.api.entitySqliteOriginGroups) throw new Error('SQLite place linking is unavailable.');
+    return this.api.entitySqliteOriginGroups({ ...request, databasePath: this.sqlitePath });
+  }
+
   async sqlitePlaceForAuthority(choice: PlaceChoice): Promise<string> {
     if (!this.api.entitySqlitePlaceForAuthority)
       throw new Error('SQLite place linking is unavailable.');
@@ -2011,6 +2019,9 @@ export function desktopEntityFileApi(): EntityFileApi | null {
       : undefined,
     entitySqliteSearchPlaces: rawApi.entitySqliteSearchPlaces
       ? (input) => rawApi.entitySqliteSearchPlaces!(input)
+      : undefined,
+    entitySqliteOriginGroups: rawApi.entitySqliteOriginGroups
+      ? (input) => rawApi.entitySqliteOriginGroups!(input)
       : undefined,
     entitySqlitePlaceForAuthority: rawApi.entitySqlitePlaceForAuthority
       ? (input) => rawApi.entitySqlitePlaceForAuthority!(input)

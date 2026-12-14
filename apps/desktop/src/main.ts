@@ -332,6 +332,7 @@ import {
   autoCleanEntitySqliteNames,
   previewAutoCleanEntitySqliteNames,
   placeForAuthorityEntitySqlite,
+  originGroupsEntitySqlite,
   applyAutoCleanPreviewEntitySqlite,
   setEntitySqliteUserDate,
   setEntitySqliteUserWorkAuthors,
@@ -2072,7 +2073,7 @@ const registerIpcHandlers = () => {
     ) => {
       await assertRendererReadPath(request.databasePath);
       await assertRendererWritePath(request.databasePath);
-      return reconcileEntitySqliteXmlExtractedData(request);
+      return reconcileEntitySqliteXmlExtractedData(request, placeLookup);
     },
   );
   ipcMain.handle(
@@ -2656,6 +2657,18 @@ const registerIpcHandlers = () => {
       }),
   );
   ipcMain.handle(
+    'entitySqlite:originGroups',
+    async (
+      _event,
+      request: import('./entityDbSqlite/readService').EntitySqliteOriginGroupsRequest,
+    ) => {
+      await assertRendererReadPath(request.databasePath);
+      if (request.op !== 'list' && request.op !== 'members')
+        await assertRendererWritePath(request.databasePath);
+      return originGroupsEntitySqlite(request);
+    },
+  );
+  ipcMain.handle(
     'entitySqlite:placeForAuthority',
     async (
       _event,
@@ -2681,7 +2694,7 @@ const registerIpcHandlers = () => {
     ) => {
       await assertRendererReadPath(request.databasePath);
       await assertRendererWritePath(request.databasePath);
-      return importEntitySqliteXml(request);
+      return importEntitySqliteXml(request, placeLookup);
     },
   );
 

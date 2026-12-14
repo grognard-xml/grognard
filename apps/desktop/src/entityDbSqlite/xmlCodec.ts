@@ -513,7 +513,12 @@ export async function importEntitiesXml(
           }
           if (
             childName === 'note' &&
-            ['duplicate-ok', 'concordance-rejected'].includes(child.getAttribute('type'))
+            [
+              'duplicate-ok',
+              'concordance-rejected',
+              'nationality-unlinked',
+              'origin-unlinked',
+            ].includes(child.getAttribute('type'))
           ) {
             await db.run(
               `INSERT INTO entity_decisions
@@ -855,6 +860,7 @@ export async function importEntitiesXml(
         );
       }
     }
+    await restoreXmlLinks(db, xml);
     await db.exec(`
       UPDATE person_offices
       SET office_id = (
@@ -898,6 +904,59 @@ export async function importEntitiesXml(
     }
   });
   return report;
+}
+
+/** `corresp` names the record a value is linked to; `ref` keeps the authority's id. */
+const linkAttr = (entityId: unknown): string =>
+  entityId ? ` corresp="#${attrEscape(String(entityId))}"` : '';
+
+/** The XML children that can be linked, and where their link is stored. */
+const LINKED_CHILDREN = {
+  nationality: {
+    table: 'person_nationalities',
+    label: 'label',
+    link: 'nationality_entity_id',
+    kind: 'org',
+  },
+  placeName: { table: 'person_origins', label: 'label', link: 'place_entity_id', kind: 'place' },
+  affiliation: {
+    table: 'person_offices',
+    label: 'office_label',
+    link: 'office_id',
+    kind: 'office',
+  },
+} as const;
+
+/**
+ * Restore `corresp` links once the values and the records they name are all
+ * stored. A link to a record that is not there is left out.
+ */
+export async function restoreXmlLinks(db: EntityDbBackend, xml: string): Promise<void> {
+  if (!xml.includes('corresp=')) return;
+  const document = new DOMParser().parseFromString(xml, 'application/xml') as unknown as {
+    getElementsByTagName(name: string): XmlElement[];
+  };
+  for (const person of Array.from(document.getElementsByTagName('person'))) {
+    const personId = person.getAttribute('xml:id');
+    if (!personId) continue;
+    for (const child of childElements(person)) {
+      const target = child.getAttribute('corresp')?.replace(/^#/, '');
+      const spec = LINKED_CHILDREN[localName(child) as keyof typeof LINKED_CHILDREN];
+      if (!target || !spec) continue;
+      await db.run(
+        `UPDATE ${spec.table} SET ${spec.link} = ?
+           WHERE person_id = ? AND ${spec.label} = ? AND COALESCE(reference, '') = ?
+             AND EXISTS (SELECT 1 FROM entities WHERE id = ? AND kind = '${spec.kind}')`,
+        [
+          target,
+          personId,
+          (child.textContent ?? '').trim(),
+          child.getAttribute('ref') ?? '',
+          target,
+        ],
+      );
+    }
+  }
 }
 
 async function rows(
@@ -1161,6 +1220,7 @@ async function entityXml(db: EntityDbBackend, entity: Record<string, unknown>): 
       const attrs = [
         row.reference ? ` ref="${attrEscape(String(row.reference))}"` : '',
         row.source_ids_json ? ` sourceIds="${attrEscape(String(row.source_ids_json))}"` : '',
+        linkAttr(row.nationality_entity_id),
         row.origin !== 'user' ? ` origin="${attrEscape(String(row.origin))}"` : '',
         row.source ? ` source="${attrEscape(String(row.source))}"` : '',
         row.status !== 'active' ? ` status="${attrEscape(String(row.status))}"` : '',
@@ -1175,6 +1235,7 @@ async function entityXml(db: EntityDbBackend, entity: Record<string, unknown>): 
       const attrs = [
         row.reference ? ` ref="${attrEscape(String(row.reference))}"` : '',
         row.name_type ? ` type="${attrEscape(String(row.name_type))}"` : '',
+        linkAttr(row.place_entity_id),
         row.origin !== 'user' ? ` origin="${attrEscape(String(row.origin))}"` : '',
         row.source ? ` source="${attrEscape(String(row.source))}"` : '',
         row.status !== 'active' ? ` status="${attrEscape(String(row.status))}"` : '',
@@ -1225,6 +1286,7 @@ async function entityXml(db: EntityDbBackend, entity: Record<string, unknown>): 
     )) {
       const attrs = [
         row.reference ? ` ref="${attrEscape(String(row.reference))}"` : '',
+        linkAttr(row.office_id),
         row.origin !== 'xml' ? ` origin="${attrEscape(String(row.origin))}"` : '',
         row.source ? ` source="${attrEscape(String(row.source))}"` : '',
         row.status !== 'active' ? ` status="${attrEscape(String(row.status))}"` : '',

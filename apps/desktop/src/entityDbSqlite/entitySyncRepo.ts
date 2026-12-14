@@ -17,6 +17,7 @@ import {
   CONTENT_HASH_VERSION,
   exportEntityElementXml,
   importEntitiesXml,
+  restoreXmlLinks,
 } from './xmlCodec';
 
 const TEI_NS = 'http://www.tei-c.org/ns/1.0';
@@ -346,6 +347,8 @@ export const applyRemoteEntity = async (
       ]);
     }
     await repo.replaceEntityContentFrom(staging, change.centralId, change.centralId);
+    // The staging database held no other records, so links are restored here.
+    await restoreXmlLinks(repo.backend, wrapped);
   } finally {
     await staging.close();
   }

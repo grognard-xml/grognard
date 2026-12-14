@@ -740,6 +740,11 @@ export interface ElectronAPI {
   }) => Promise<
     import('../../../packages/cwrc-leafwriter/src/autoTagging/originPlaceMatch').PlaceChoice[]
   >;
+  entitySqliteOriginGroups: (
+    request: import('./entityDbSqlite/readService').EntitySqliteOriginGroupsRequest,
+  ) => Promise<
+    import('../../../packages/cwrc-leafwriter/src/autoTagging/originPlaceMatch').OriginGroupResponse
+  >;
   entitySqlitePlaceForAuthority: (
     request: import('./entityDbSqlite/readService').EntitySqlitePlaceForAuthorityRequest,
   ) => Promise<string>;
@@ -1369,6 +1374,7 @@ const electronAPI: ElectronAPI = {
     ipcRenderer.invoke('entitySqlite:addPersonLabel', request),
   entitySqliteSetRecordLink: (request) => ipcRenderer.invoke('entitySqlite:setRecordLink', request),
   entitySqliteSearchPlaces: (request) => ipcRenderer.invoke('entitySqlite:searchPlaces', request),
+  entitySqliteOriginGroups: (request) => ipcRenderer.invoke('entitySqlite:originGroups', request),
   entitySqlitePlaceForAuthority: (request) =>
     ipcRenderer.invoke('entitySqlite:placeForAuthority', request),
   entitySqliteRenamePersonLabel: (request) =>

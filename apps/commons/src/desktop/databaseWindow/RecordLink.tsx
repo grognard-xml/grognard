@@ -97,6 +97,7 @@ export function RecordLink({
   return (
     <RecordPicker
       autoFocus
+      alwaysOpen
       kind={kind}
       records={records}
       search={search}

@@ -166,3 +166,33 @@ export function choiceSummary(choice: PlaceChoice): string {
   const sources = [...new Set(choice.places.map((place) => place.source))];
   return [levels.join('/'), periods.join(', '), sources.join(', ')].filter(Boolean).join(' · ');
 }
+
+/** Unlinked places of origin of one name and nationality, decided together. */
+export interface OriginGroup {
+  label: string;
+  nationality: string | null;
+  /** People in the group. */
+  count: number;
+}
+
+export interface OriginGroupMember extends Period {
+  /** The person's entries with this name: more than one if it was stored twice. */
+  rowIds: number[];
+  entityId: string;
+  name: string;
+}
+
+export type OriginGroupRequest =
+  | { op: 'list' }
+  | { op: 'members'; label: string; nationality: string | null }
+  | { op: 'link'; rowIds: number[]; placeId: string }
+  /** Leave these as text, and stop asking. */
+  | { op: 'keepText'; rowIds: number[] }
+  /** Take back a `link` or `keepText`. */
+  | { op: 'undo'; rowIds: number[] };
+
+export interface OriginGroupResponse {
+  groups?: OriginGroup[];
+  members?: OriginGroupMember[];
+  changed?: number;
+}

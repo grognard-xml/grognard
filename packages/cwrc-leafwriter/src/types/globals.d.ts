@@ -260,6 +260,11 @@ declare global {
       startYear?: number | null;
       endYear?: number | null;
     }) => Promise<import('../autoTagging/originPlaceMatch').PlaceChoice[]>;
+    entitySqliteOriginGroups?: (
+      request: import('../autoTagging/originPlaceMatch').OriginGroupRequest & {
+        databasePath: string;
+      },
+    ) => Promise<import('../autoTagging/originPlaceMatch').OriginGroupResponse>;
     entitySqlitePlaceForAuthority?: (request: {
       databasePath: string;
       choice: import('../autoTagging/originPlaceMatch').PlaceChoice;

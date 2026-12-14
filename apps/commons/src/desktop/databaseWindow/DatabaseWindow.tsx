@@ -112,6 +112,7 @@ import { EntityCompareCard } from './EntityCompareCard';
 import { EntityEditCard } from './EntityEditCard';
 import { EntityOccurrencePanel } from './EntityOccurrencePanel';
 import { EntityReadingCard } from './EntityReadingCard';
+import { OriginGroupsDialog } from './OriginGroupsDialog';
 import { CurationPreviewDialog, type CurationPreviewLine } from './CurationPreviewDialog';
 import {
   joinReadingValues,
@@ -775,6 +776,7 @@ function DatabaseMaintenancePanel({
   hasProject,
   onBackfill,
   onAutoClean,
+  onPlaces,
   onScans,
   onHarvest,
 }: {
@@ -784,6 +786,7 @@ function DatabaseMaintenancePanel({
   hasProject: boolean;
   onBackfill: () => void;
   onAutoClean: () => void;
+  onPlaces: () => void;
   onScans: () => void;
   onHarvest: () => void;
 }) {
@@ -827,6 +830,20 @@ function DatabaseMaintenancePanel({
         </Button>
         <Typography variant="caption" color="text.secondary">
           {t('LWC.desktop.database_window.auto_clean_hint')}
+        </Typography>
+      </Stack>
+      <Stack spacing={0.5}>
+        <Button
+          fullWidth
+          size="small"
+          variant="outlined"
+          onClick={onPlaces}
+          disabled={jobRunning || !hasStore}
+        >
+          {t('LWC.desktop.database_window.origin_groups_button')}
+        </Button>
+        <Typography variant="caption" color="text.secondary">
+          {t('LWC.desktop.database_window.origin_groups_button_hint')}
         </Typography>
       </Stack>
       <Stack spacing={0.5}>
@@ -945,6 +962,7 @@ export const DatabaseWindow = () => {
 
   const [mainPane, setMainPane] = useState<MainPane>('detail');
   const [geoMapPin, setGeoMapPin] = useState<MapPin | null>(null);
+  const [originGroupsOpen, setOriginGroupsOpen] = useState(false);
   const [findings, setFindings] = useState<HygieneFinding[]>([]);
   const [curationPreview, setCurationPreview] = useState<
     | { kind: 'backfill'; lines: CurationPreviewLine[]; operations: BackfillOperation[] }
@@ -2588,6 +2606,7 @@ export const DatabaseWindow = () => {
                 hasProject={Boolean(rootPath)}
                 onBackfill={() => void runBackfill()}
                 onAutoClean={() => void runAutoClean()}
+                onPlaces={() => setOriginGroupsOpen(true)}
                 onScans={() => void runScans()}
                 onHarvest={() => void runHarvest()}
               />
@@ -2893,6 +2912,16 @@ export const DatabaseWindow = () => {
         onSetLines={setPreviewLines}
         onApply={() => void applyCurationPreview()}
         onClose={closeCurationPreview}
+      />
+      <OriginGroupsDialog
+        open={originGroupsOpen}
+        store={activeStore}
+        places={places}
+        lang={projectLang}
+        onClose={(changed) => {
+          setOriginGroupsOpen(false);
+          if (changed) void reload();
+        }}
       />
       <PlaceComparisonMap
         open={geoMapPin != null}

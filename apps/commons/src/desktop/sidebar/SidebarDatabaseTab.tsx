@@ -2120,7 +2120,9 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
       if (!editEntity || keys.length === 0) return;
       setPendingValidations((previous) => {
         const existing = new Set(previous.map((item) => `${item.mode}\0${item.key}`));
-        const additions = keys
+        // A date, coordinate, description, or level replaces the shown value,
+        // so one of the agreeing rows is accepted.
+        const additions = (mode === 'assertion' ? keys : keys.slice(0, 1))
           .filter((key) => !existing.has(`${mode}\0${key}`))
           .map((key) => ({ key, mode }));
         return additions.length > 0 ? [...previous, ...additions] : previous;
@@ -2624,7 +2626,7 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                 <IconButton
                   size="small"
                   sx={neutralActionButtonSx}
-                  onClick={() => queueValidation([group.keys[0]!], 'date')}
+                  onClick={() => queueValidation(group.keys, 'date')}
                 >
                   <CheckIcon fontSize="small" />
                 </IconButton>
@@ -4435,9 +4437,9 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
             </Stack>
           )}
           {editEntity?.kind === 'place' &&
-            geoGroups.pending.map((assertion) => (
+            groupAssertionsByValue(geoGroups.pending).map((group) => (
               <Stack
-                key={assertion.key}
+                key={group.keys.join('+')}
                 direction="row"
                 spacing={0.5}
                 alignItems="center"
@@ -4447,16 +4449,16 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                   variant="body2"
                   sx={{ flex: 1, minWidth: 0 }}
                   noWrap
-                  title={assertion.value}
+                  title={group.value}
                 >
-                  {assertion.value.replace(' ', ', ')}
+                  {group.value.replace(' ', ', ')}
                 </Typography>
-                <SourceBadges label={assertion.source?.split(':')[0] ?? 'authority'} />
+                <SourceBadges label={group.sources.join('+')} />
                 <Tooltip title={t('LWC.desktop.sidebar.database.accept_data')}>
                   <IconButton
                     size="small"
                     sx={neutralActionButtonSx}
-                    onClick={() => queueValidation([assertion.key], 'geo')}
+                    onClick={() => queueValidation(group.keys, 'geo')}
                   >
                     <CheckIcon fontSize="small" />
                   </IconButton>
@@ -4468,7 +4470,7 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                     onClick={() =>
                       rejectAssertionKeys(
                         editEntity.id,
-                        [assertion.key],
+                        group.keys,
                         t('LWC.desktop.sidebar.database.rejecting_data'),
                       )
                     }
@@ -4480,9 +4482,9 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
             ))}
           {editEntity?.kind === 'place' &&
             showRejected &&
-            geoGroups.rejected.map((assertion) => (
+            groupAssertionsByValue(geoGroups.rejected).map((group) => (
               <Stack
-                key={assertion.key}
+                key={group.keys.join('+')}
                 direction="row"
                 spacing={0.5}
                 alignItems="center"
@@ -4492,12 +4494,12 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                   variant="body2"
                   sx={{ flex: 1, minWidth: 0 }}
                   noWrap
-                  title={assertion.value}
+                  title={group.value}
                   color="text.disabled"
                 >
-                  {assertion.value.replace(' ', ', ')}
+                  {group.value.replace(' ', ', ')}
                 </Typography>
-                <SourceBadges label={assertion.source?.split(':')[0] ?? 'authority'} />
+                <SourceBadges label={group.sources.join('+')} />
                 <Tooltip title={t('LWC.desktop.sidebar.database.restore_data')}>
                   <IconButton
                     size="small"
@@ -4505,7 +4507,7 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                     onClick={() =>
                       restoreAssertionKeys(
                         editEntity.id,
-                        [assertion.key],
+                        group.keys,
                         t('LWC.desktop.sidebar.database.restoring_data'),
                       )
                     }
@@ -4532,9 +4534,9 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
             </Stack>
           )}
           {editEntity?.kind === 'place' &&
-            adminLevelGroups.pending.map((assertion) => (
+            groupAssertionsByValue(adminLevelGroups.pending).map((group) => (
               <Stack
-                key={assertion.key}
+                key={group.keys.join('+')}
                 direction="row"
                 spacing={0.5}
                 alignItems="center"
@@ -4544,16 +4546,16 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                   variant="body2"
                   sx={{ flex: 1, minWidth: 0 }}
                   noWrap
-                  title={assertion.value}
+                  title={group.value}
                 >
-                  {assertion.value}
+                  {group.value}
                 </Typography>
-                <SourceBadges label={assertion.source?.split(':')[0] ?? 'authority'} />
+                <SourceBadges label={group.sources.join('+')} />
                 <Tooltip title={t('LWC.desktop.sidebar.database.accept_data')}>
                   <IconButton
                     size="small"
                     sx={neutralActionButtonSx}
-                    onClick={() => queueValidation([assertion.key], 'adminLevel')}
+                    onClick={() => queueValidation(group.keys, 'adminLevel')}
                   >
                     <CheckIcon fontSize="small" />
                   </IconButton>
@@ -4565,7 +4567,7 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                     onClick={() =>
                       rejectAssertionKeys(
                         editEntity.id,
-                        [assertion.key],
+                        group.keys,
                         t('LWC.desktop.sidebar.database.rejecting_data'),
                       )
                     }
@@ -4577,9 +4579,9 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
             ))}
           {editEntity?.kind === 'place' &&
             showRejected &&
-            adminLevelGroups.rejected.map((assertion) => (
+            groupAssertionsByValue(adminLevelGroups.rejected).map((group) => (
               <Stack
-                key={assertion.key}
+                key={group.keys.join('+')}
                 direction="row"
                 spacing={0.5}
                 alignItems="center"
@@ -4589,12 +4591,12 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                   variant="body2"
                   sx={{ flex: 1, minWidth: 0 }}
                   noWrap
-                  title={assertion.value}
+                  title={group.value}
                   color="text.disabled"
                 >
-                  {assertion.value}
+                  {group.value}
                 </Typography>
-                <SourceBadges label={assertion.source?.split(':')[0] ?? 'authority'} />
+                <SourceBadges label={group.sources.join('+')} />
                 <Tooltip title={t('LWC.desktop.sidebar.database.restore_data')}>
                   <IconButton
                     size="small"
@@ -4602,7 +4604,7 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                     onClick={() =>
                       restoreAssertionKeys(
                         editEntity.id,
-                        [assertion.key],
+                        group.keys,
                         t('LWC.desktop.sidebar.database.restoring_data'),
                       )
                     }
@@ -4695,9 +4697,9 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
             </TextField>
           )}
           {editEntity &&
-            descriptionGroups.pending.map((assertion) => (
+            groupAssertionsByValue(descriptionGroups.pending).map((group) => (
               <Stack
-                key={assertion.key}
+                key={group.keys.join('+')}
                 direction="row"
                 spacing={0.5}
                 alignItems="center"
@@ -4707,18 +4709,18 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                   variant="body2"
                   sx={{ flex: 1, minWidth: 0 }}
                   noWrap
-                  title={assertion.value}
+                  title={group.value}
                 >
-                  {assertion.value}
+                  {group.value}
                 </Typography>
-                <SourceBadges label={assertion.source?.split(':')[0] ?? 'authority'} />
+                <SourceBadges label={group.sources.join('+')} />
                 <Tooltip title={t('LWC.desktop.sidebar.database.accept_data')}>
                   <IconButton
                     size="small"
                     sx={neutralActionButtonSx}
                     onClick={() => {
-                      const value = assertion.value;
-                      queueValidation([assertion.key], 'description');
+                      const value = group.value;
+                      queueValidation(group.keys, 'description');
                       setEditDescriptionSeed(value);
                       editDescriptionRef.current = value;
                     }}
@@ -4733,7 +4735,7 @@ export const SidebarDatabaseTab = ({ active = false }: SidebarDatabaseTabProps) 
                     onClick={() =>
                       rejectAssertionKeys(
                         editEntity.id,
-                        [assertion.key],
+                        group.keys,
                         t('LWC.desktop.sidebar.database.rejecting_data'),
                       )
                     }
