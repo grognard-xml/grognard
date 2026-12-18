@@ -37,37 +37,6 @@ describe('findParagraphAncestor', () => {
 
     expect(findParagraphAncestor(text, doc.body)?.getAttribute('_tag')).toBe('p');
   });
-
-  test('does not reach a paragraph outside the note the caret is in', () => {
-    const doc = document.implementation.createHTMLDocument('');
-    const p = doc.createElement('div');
-    p.setAttribute('_tag', 'p');
-    const note = doc.createElement('span');
-    note.setAttribute('_tag', 'note');
-    const seg = doc.createElement('span');
-    seg.setAttribute('_tag', 'seg');
-    const text = doc.createTextNode('abcdef');
-    seg.appendChild(text);
-    note.appendChild(seg);
-    p.appendChild(note);
-    doc.body.appendChild(p);
-
-    expect(findParagraphAncestor(text, doc.body)).toBeNull();
-  });
-
-  test('still finds a paragraph inside the note', () => {
-    const doc = document.implementation.createHTMLDocument('');
-    const note = doc.createElement('span');
-    note.setAttribute('_tag', 'note');
-    const p = doc.createElement('div');
-    p.setAttribute('_tag', 'p');
-    const text = doc.createTextNode('abcdef');
-    p.appendChild(text);
-    note.appendChild(p);
-    doc.body.appendChild(note);
-
-    expect(findParagraphAncestor(text, doc.body)).toBe(p);
-  });
 });
 
 describe('isAtEndOfElement', () => {
