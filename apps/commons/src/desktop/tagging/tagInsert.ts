@@ -4,6 +4,8 @@ import { getEditorTagContext, type EditorTagContext } from './tagSuggestions';
 import { DEFAULT_INSERT_TAG, DEFAULT_LINE_BREAK_TAG } from './keybindings';
 import { getRuntimeTagger, getSelectionRange } from './taggerRuntime';
 
+const NOTE_TAG = 'note';
+
 const getWriter = () => window.writer;
 
 const isInlineStructuralParent = (element: Element | null): boolean => {
@@ -29,7 +31,11 @@ export const findParagraphAncestor = (node: Node, editorBody: Element): Element 
   while (current && current !== editorBody) {
     if (current.nodeType === Node.ELEMENT_NODE) {
       const el = current as Element;
-      if (el.getAttribute('_tag') === DEFAULT_INSERT_TAG) return el;
+      const tag = el.getAttribute('_tag');
+      if (tag === DEFAULT_INSERT_TAG) return el;
+      // A note is its own unit: a paragraph around it is not this caret's paragraph, and
+      // splitting that one would cut the note in two as well.
+      if (tag === NOTE_TAG) return null;
     }
     current = current.parentNode;
   }
@@ -292,6 +298,22 @@ export const trySplitAtCaretForInsert = (tagName: string): SplitAtCaretResult =>
   if (!isStructuralTagParent(parent)) return { kind: 'none' };
 
   const parentTag = parent!.getAttribute('_tag');
+
+  // Enter inside an inline element in a note (a seg) splits that element only.
+  if (
+    tagName === DEFAULT_INSERT_TAG &&
+    ctx.rng.collapsed &&
+    isInlineStructuralParent(parent) &&
+    parent!.closest(`[_tag="${NOTE_TAG}"]`)
+  ) {
+    writer!.editor!.selection.setRng(ctx.rng);
+    writer!.editor!.undoManager.transact(() => {
+      runSplitAtCaret();
+    });
+    writer!.event('contentChanged').publish();
+    return { kind: 'applied', result: { applied: true, tagName: parentTag ?? tagName } };
+  }
+
   const inTextNode = ctx.rng.startContainer.nodeType === Node.TEXT_NODE;
 
   if (shouldSplitSameTagAtCaret(parentTag, tagName, ctx.rng.collapsed, inTextNode)) {
