@@ -236,6 +236,7 @@
         "value": "値",
         "additional_fields": "追加フィールド",
         "add_attribute": "フィールドを追加",
+        "remove_attribute": "フィールドを削除",
         "purge": "完全削除",
         "purge_tag": "タグを完全削除",
         "purge_children": "子要素を完全削除",

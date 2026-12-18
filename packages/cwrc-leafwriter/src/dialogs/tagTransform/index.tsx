@@ -1,4 +1,5 @@
 import AddIcon from '@mui/icons-material/Add';
+import CloseIcon from '@mui/icons-material/Close';
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline';
 import {
   Button,
@@ -107,6 +108,14 @@ const RuleList = ({
               onChange(rules.map((r, i) => (i === index ? { ...r, value: e.target.value } : r)))
             }
           />
+          <IconButton
+            size="small"
+            title={t('LW.tagTransform.remove_attribute', 'Delete field')}
+            aria-label={t('LW.tagTransform.remove_attribute', 'Delete field')}
+            onClick={() => onChange(rules.filter((_, i) => i !== index))}
+          >
+            <CloseIcon fontSize="small" />
+          </IconButton>
         </Stack>
       ))}
       <Button

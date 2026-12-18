@@ -236,6 +236,7 @@
         "value": "值",
         "additional_fields": "其他欄位",
         "add_attribute": "新增欄位",
+        "remove_attribute": "刪除欄位",
         "purge": "清除",
         "purge_tag": "清除標記",
         "purge_children": "清除子項目",

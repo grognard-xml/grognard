@@ -775,6 +775,7 @@
         "value": "Wert",
         "additional_fields": "Zusätzliche Felder",
         "add_attribute": "Feld hinzufügen",
+        "remove_attribute": "Feld löschen",
         "purge": "Spülung",
         "purge_tag": "Tag löschen",
         "purge_children": "Kinder bereinigen",

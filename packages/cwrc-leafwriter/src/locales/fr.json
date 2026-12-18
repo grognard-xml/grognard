@@ -797,6 +797,7 @@
         "value": "Valeur",
         "additional_fields": "Champs supplémentaires",
         "add_attribute": "Ajouter un champ",
+        "remove_attribute": "Supprimer le champ",
         "purge": "Purger",
         "purge_tag": "Purger la balise",
         "purge_children": "Purger les enfants",

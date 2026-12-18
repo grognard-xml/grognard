@@ -236,6 +236,7 @@
         "value": "Value",
         "additional_fields": "Additional fields",
         "add_attribute": "Add field",
+        "remove_attribute": "Delete field",
         "purge": "Purge",
         "purge_tag": "Purge tag",
         "purge_children": "Purge children",
