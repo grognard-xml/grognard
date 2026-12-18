@@ -40,6 +40,13 @@ export const readTagAttributes = (tagElement: Element): Record<string, string> =
   return result;
 };
 
+const currentSchemaId = (tagElement: Element): string | undefined => {
+  const schemaId = getSchemaIdAttributeName();
+  const attrs = getWriter()?.tagger?.getAttributesForTag(tagElement) ?? {};
+  const value = attrs[schemaId] ?? (schemaId !== 'id' ? attrs.id : undefined);
+  return typeof value === 'string' ? value.trim() : undefined;
+};
+
 const sanitizeAttributesForCommit = (
   attributes: Record<string, string>,
   tagElement: Element,
@@ -56,6 +63,13 @@ const sanitizeAttributesForCommit = (
     if (!trimmed) continue;
 
     if (isSchemaIdAttribute(canonical)) {
+      // An ID the element already has is not re-checked: after a split two elements
+      // share one, and that must not block editing their other attributes.
+      if (trimmed === currentSchemaId(tagElement)) {
+        sanitized[schemaId] = trimmed;
+        continue;
+      }
+
       const formatError = validateSchemaIdValue(trimmed);
       if (formatError) return { applied: false, error: formatError };
 

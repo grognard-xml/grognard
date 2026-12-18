@@ -220,6 +220,21 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
         return;
       }
 
+      // Typing in the panel does not move the editor's caret, and the caret can sit between two
+      // adjacent tags (a split seg), where the browser names the earlier one. Keep editing the
+      // element we have rather than jumping to it.
+      const editing = tagElementRef.current;
+      if (isFocusInAttributesPanel() && editing?.isConnected && element !== editing) {
+        if (force) {
+          const attrs = readTagAttributes(editing);
+          if (!sameAttributeValues(valuesRef.current, attrs)) {
+            valuesRef.current = attrs;
+            setValues(attrs);
+          }
+        }
+        return;
+      }
+
       const elementChanged = element !== lastSyncedElementRef.current;
       if (!force && !elementChanged) return;
 
