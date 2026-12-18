@@ -569,34 +569,29 @@ class Tagger {
       return;
     }
 
-    let wrapString = `<${parent.nodeName.toLowerCase()}`;
-    for (const attr of parent.attributes) {
-      if (attr.name !== 'id') {
-        wrapString += ` ${attr.name}="${attr.value}"`;
-      }
-    }
-    wrapString += `></${parent.nodeName.toLowerCase()}>`;
-
     parent.normalize();
     //@ts-expect-error
     textNode.splitText(range.startOffset);
 
-    let lastChild;
-    for (const child of parent.childNodes) {
-      if (child.nodeType === Node.TEXT_NODE) {
-        lastChild = $(child).wrap(wrapString);
-      }
+    // Each text run becomes its own copy of the tag. Cloning the element keeps every attribute,
+    // including the `_attributes` JSON, whose quotes a hand-built HTML string would break.
+    let lastChild: Node | undefined;
+    for (const child of Array.from(parent.childNodes)) {
+      if (child.nodeType !== Node.TEXT_NODE) continue;
+      const copy = parent.cloneNode(false) as HTMLElement;
+      parent.insertBefore(copy, child);
+      copy.appendChild(child);
+      lastChild = child;
     }
 
-    $(parent)
-      .contents()
-      //@ts-expect-error
-      .each((index, element) => element.setAttribute('id', this.writer.getUniqueId('dom_')))
-      .unwrap();
+    for (const element of Array.from(parent.children)) {
+      element.setAttribute('id', this.writer.getUniqueId('dom_'));
+    }
+    $(parent).contents().unwrap();
 
     if (lastChild) {
       //@ts-expect-error
-      this.writer.editor?.selection.setCursorLocation(lastChild[0]); // TODO doesn't work with spans on Chrome (at least)
+      this.writer.editor?.selection.setCursorLocation(lastChild); // TODO doesn't work with spans on Chrome (at least)
     }
 
     this.writer.editor?.undoManager.add();

@@ -2450,6 +2450,21 @@ export const tinymceWrapperInit = function ({
       }
     }
 
+    // Cmd+\ (Ctrl+\): cut the tag around the caret in two, as the context menu's Split Tag
+    // does. It must come before the modifier early-return below, or it would never run.
+    if (
+      event.code === 'Backslash' &&
+      (tinymce.Env.os.isMacOS() ? event.metaKey : event.ctrlKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      writer.isReadOnly !== true
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      writer.tagger.splitTag();
+      return;
+    }
+
     if (tinymce.Env.os.isMacOS() ? event.metaKey : event.ctrlKey) return;
 
     //allow select all
