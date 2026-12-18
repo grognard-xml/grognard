@@ -89,9 +89,9 @@ describe('ComposeCharacterDialog', () => {
     fireEvent.change(ids, { target: { value: 'LR言某' } });
     fireEvent.blur(ids);
 
-    expect((screen.getByLabelText('Left') as HTMLInputElement).value).toBe('言');
+    expect((screen.getByLabelText('Left') as HTMLInputElement).value).toBe('訁');
     expect((screen.getByLabelText('Right') as HTMLInputElement).value).toBe('某');
-    expect(ids.value).toBe('⿰言某');
+    expect(ids.value).toBe('⿰訁某');
   });
 
   it('changes the inner layout when that region, not a field, is selected', () => {
@@ -134,9 +134,9 @@ describe('ComposeCharacterDialog', () => {
 
       breakApart('謀');
 
-      expect((screen.getByLabelText('Left') as HTMLInputElement).value).toBe('言');
+      expect((screen.getByLabelText('Left') as HTMLInputElement).value).toBe('訁');
       expect((screen.getByLabelText('Right') as HTMLInputElement).value).toBe('某');
-      expect((screen.getByLabelText('IDS') as HTMLInputElement).value).toBe('⿰言某');
+      expect((screen.getByLabelText('IDS') as HTMLInputElement).value).toBe('⿰訁某');
     });
 
     it('nests where the decomposition nests', () => {
@@ -165,7 +165,7 @@ describe('ComposeCharacterDialog', () => {
       breakApart('謀');
       breakApart('万');
 
-      expect((screen.getByLabelText('Left') as HTMLInputElement).value).toBe('言');
+      expect((screen.getByLabelText('Left') as HTMLInputElement).value).toBe('訁');
       expect((screen.getByLabelText('Right') as HTMLInputElement).value).toBe('某');
       expect(screen.getByText(/composer already holds something/)).toBeTruthy();
       expect(screen.getByRole('button', { name: '一' })).toBeTruthy();

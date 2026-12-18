@@ -246,7 +246,7 @@ const SlotCell = ({
       <TextField
         placeholder="字"
         size="small"
-        value={slot.input}
+        value={slot.exactForm ? slot.input : (positionForm ?? slot.input)}
         onClick={(event) => event.stopPropagation()}
         onFocus={() => onSelect(path)}
         onChange={(event) => onChange({ kind: 'leaf', input: event.target.value })}

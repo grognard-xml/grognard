@@ -647,3 +647,29 @@ describe('isComponentInputReady', () => {
     expect(isSlotReady(nested, registry)).toBe(true);
   });
 });
+
+describe('previewComposerTree: encoded character follows the drawn form', () => {
+  const empty = { glyphs: [] } as never;
+  it('proposes 𠞊 for 差 + 刀, which is drawn as 刂 on the right', () => {
+    const preview = previewComposerTree(
+      '⿰',
+      [
+        { kind: 'leaf', input: '差' },
+        { kind: 'leaf', input: '刀' },
+      ],
+      empty,
+    );
+    expect(preview.existingUnicodeChar).toBe('𠞊');
+  });
+  it('proposes 𱐡 when the exact 刀 is kept', () => {
+    const preview = previewComposerTree(
+      '⿰',
+      [
+        { kind: 'leaf', input: '差' },
+        { kind: 'leaf', input: '刀', exactForm: true },
+      ],
+      empty,
+    );
+    expect(preview.existingUnicodeChar).toBe('𱐡');
+  });
+});

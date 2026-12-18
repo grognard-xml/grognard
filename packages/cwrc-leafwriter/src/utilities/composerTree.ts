@@ -86,11 +86,14 @@ export const flattenNestedSlot = (
 
 /** The IDS string as the scholar is typing it. An empty field is `?`, so
  * the result column can show `⿰木?` before every box is filled. This is
- * display only — the saved mapping still comes from `composeIds`. */
+ * display only — the saved mapping still comes from `composeIds`. Radicals
+ * appear in the form drawn for their position (⿰亻國, not ⿰人國). */
 export const draftIds = (operator: IdsOperator, parts: ComposerSlot[]): string =>
   `${operator}${parts
-    .map((part) =>
-      part.kind === 'leaf' ? part.input.trim() || '?' : draftIds(part.operator, part.parts),
+    .map((part, index) =>
+      part.kind === 'leaf'
+        ? effectiveLeafInput(part, operator, index).trim() || '?'
+        : draftIds(part.operator, part.parts),
     )
     .join('')}`;
 

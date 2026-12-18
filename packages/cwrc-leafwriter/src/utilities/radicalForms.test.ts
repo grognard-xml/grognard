@@ -134,3 +134,14 @@ describe('composing with a position form', () => {
     expect(effectiveLeafInput(leaf('言', true), '⿰', 0)).toBe('言');
   });
 });
+
+describe('automaticFormFor: the typical form of a position', () => {
+  it('draws 言 as 訁 on the left and keeps it at the bottom', () => {
+    expect(automaticFormFor('言', '⿰', 0)).toBe('訁');
+    expect(automaticFormFor('言', '⿱', 1)).toBeNull();
+  });
+  it('draws a variant as the base form where the base is typical', () => {
+    expect(automaticFormFor('訁', '⿱', 1)).toBe('言');
+    expect(automaticFormFor('訁', '⿰', 0)).toBeNull();
+  });
+});

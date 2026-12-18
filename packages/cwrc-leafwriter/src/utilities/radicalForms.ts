@@ -28,7 +28,14 @@ export const automaticFormFor = (
   char: string,
   operator: IdsOperator,
   partIndex: number,
-): string | null => DATA.auto[char]?.[positionKey(operator, partIndex)] ?? null;
+): string | null => {
+  const families = DATA.families.filter((family) => family.includes(char));
+  // A variant typed where it is not typical (訁 at the bottom) is drawn as the
+  // form that position calls for (言). A character in two families (阝) is ambiguous: left alone.
+  const base = DATA.auto[char] || families.length !== 1 ? char : families[0]![0]!;
+  const form = DATA.auto[base]?.[positionKey(operator, partIndex)] ?? base;
+  return form === char ? null : form;
+};
 
 /** Every form of the radical `char` belongs to, `char` included, in cycling
  * order. 阝 belongs to two radicals (阜 and 邑), so it gets both. Empty when

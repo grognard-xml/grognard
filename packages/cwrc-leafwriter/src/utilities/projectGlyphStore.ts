@@ -157,6 +157,9 @@ interface SlotPreviewResolution {
    * inline; no name reference is needed at the notation level, only at the
    * KAGE-data level). */
   ids: string;
+  /** The same IDS written with the forms actually drawn (刂 where 刀 was typed on
+   * the right), which is what decides whether an encoded character matches. */
+  drawnIds: string;
   /** Every nested descendant's own KAGE data needed to render this node,
    * keyed by its synthetic name - merged upward through the tree. */
   components: Record<string, string>;
@@ -177,7 +180,12 @@ const resolveSlotForPreview = (
       registry,
     );
     const typed = resolveComponentInput(slot.input, registry);
-    return { name: drawn.name, ids: displayNameFor(typed.name), components: {} };
+    return {
+      name: drawn.name,
+      ids: displayNameFor(typed.name),
+      drawnIds: displayNameFor(drawn.name),
+      components: {},
+    };
   }
   const parts = slot.parts.map((part, index) =>
     resolveSlotForPreview(part, registry, { operator: slot.operator, index }),
@@ -190,6 +198,7 @@ const resolveSlotForPreview = (
   return {
     name,
     ids: `${slot.operator}${parts.map((p) => p.ids).join('')}`,
+    drawnIds: `${slot.operator}${parts.map((p) => p.drawnIds).join('')}`,
     components: Object.assign({}, ...parts.map((p) => p.components), {
       [name]: kageData,
     }) as Record<string, string>,
@@ -223,6 +232,7 @@ export const previewComposerTree = (
     layoutBoxes,
   );
   const ids = `${operator}${resolvedParts.map((p) => p.ids).join('')}`;
+  const drawnIds = `${operator}${resolvedParts.map((p) => p.drawnIds).join('')}`;
   const extraComponents = Object.assign(
     {},
     projectGlyphKageComponentMap(registry),
@@ -236,7 +246,10 @@ export const previewComposerTree = (
     kageData,
     ids,
     unresolvedComponents,
-    existingUnicodeChar: handAdjusted ? null : findEncodedCharacterForIds(ids),
+    // The drawn form decides: 差 + 刀 drawn as 刂 is 𠞊, while 差 + an exact 刀 is 𱐡.
+    existingUnicodeChar: handAdjusted
+      ? null
+      : (findEncodedCharacterForIds(drawnIds) ?? findEncodedCharacterForIds(ids)),
     // A direct component-pair search only makes sense for a plain two-leaf
     // binary composition - the bundled GlyphWiki compound index is strictly
     // pairs (see build-glyphwiki-compound-index.mjs), so a three-part (⿲/⿳)
