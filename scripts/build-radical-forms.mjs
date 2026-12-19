@@ -18,6 +18,9 @@
 // least 30), and it is not a CJK Compatibility Ideograph. A variant is never replaced by the base form. Everything else stays
 // a manual choice (the composer's "Next form" button cycles through the whole family).
 //
+// A family may set "minShare" in radical-families.json to accept a smaller share (still of at least
+// 10 characters), for a form the evidence clearly favours but narrowly.
+//
 // RADICAL_DEBUG=<base character> prints the tallies for that family.
 // Usage: node build-radical-forms.mjs <kageCore.json> <idsUnicodeIndex.json> [output.json]
 import fs from 'node:fs';
@@ -172,7 +175,12 @@ for (const family of families) {
     const total = [...counter.values()].reduce((a, b) => a + b, 0);
     const [form, count] = [...counter].sort((a, b) => b[1] - a[1])[0];
     if (!family.forms.includes(form) || isCompatibility(form)) continue;
-    if (!THRESHOLDS.some((t) => total >= t.minCount && count / total >= t.minShare)) continue;
+    // A family may lower the share it needs ("minShare") where the evidence is real but small,
+    // like 羊 on top (𦍌 in 22 of 29); the count threshold of 10 still applies.
+    const thresholds = family.minShare
+      ? [{ minCount: 10, minShare: family.minShare }, ...THRESHOLDS]
+      : THRESHOLDS;
+    if (!thresholds.some((t) => total >= t.minCount && count / total >= t.minShare)) continue;
     for (const base of family.bases) {
       auto[base] ??= {};
       auto[base][position] = form;

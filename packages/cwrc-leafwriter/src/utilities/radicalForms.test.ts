@@ -145,3 +145,14 @@ describe('automaticFormFor: the typical form of a position', () => {
     expect(automaticFormFor('訁', '⿰', 0)).toBeNull();
   });
 });
+
+describe('羊 and its top form 𦍌', () => {
+  it('draws 羊 as 𦍌 on top and keeps it elsewhere', () => {
+    expect(automaticFormFor('羊', '⿱', 0)).toBe('𦍌');
+    expect(automaticFormFor('羊', '⿱', 1)).toBeNull();
+    expect(automaticFormFor('羊', '⿰', 0)).toBeNull();
+  });
+  it('offers 𦍌 when cycling forms', () => {
+    expect(nextFormOf('羊')).toBe('𦍌');
+  });
+});
