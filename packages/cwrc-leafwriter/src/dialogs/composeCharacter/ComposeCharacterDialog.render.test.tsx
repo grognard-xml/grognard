@@ -159,6 +159,47 @@ describe('ComposeCharacterDialog', () => {
       expect((screen.getByLabelText('Left') as HTMLInputElement).value).toBe('木');
     });
 
+    const middleCharacter = () =>
+      screen.queryByText((_, el) => el?.tagName === 'P' && el.textContent === '謀') !== null;
+    const typeIds = (value: string) => {
+      const ids = screen.getByLabelText('IDS');
+      fireEvent.focus(ids);
+      fireEvent.change(ids, { target: { value } });
+      fireEvent.keyDown(ids, { key: 'Enter' });
+    };
+
+    it('stops showing a broken-apart character once a new IDS is entered', () => {
+      renderWithOvermind(<ComposeCharacterDialog writer={makeFakeWriter()} />);
+
+      breakApart('謀');
+      expect(middleCharacter()).toBe(true);
+      typeIds('⿰日言');
+
+      expect(middleCharacter()).toBe(false);
+    });
+
+    it('stops showing an offered character once a new IDS is entered', () => {
+      renderWithOvermind(<ComposeCharacterDialog writer={makeFakeWriter()} />);
+      fireEvent.change(screen.getByLabelText('Left'), { target: { value: '木' } });
+
+      breakApart('謀');
+      expect(middleCharacter()).toBe(true);
+      typeIds('⿰日言');
+
+      expect(middleCharacter()).toBe(false);
+    });
+
+    it('stops showing an offered character once a box is edited', () => {
+      renderWithOvermind(<ComposeCharacterDialog writer={makeFakeWriter()} />);
+      fireEvent.change(screen.getByLabelText('Left'), { target: { value: '日' } });
+
+      breakApart('謀');
+      expect(middleCharacter()).toBe(true);
+      fireEvent.change(screen.getByLabelText('Right'), { target: { value: '言' } });
+
+      expect(middleCharacter()).toBe(false);
+    });
+
     it('fills the boxes once: a second split offers its components and leaves the boxes alone', () => {
       renderWithOvermind(<ComposeCharacterDialog writer={makeFakeWriter()} />);
 

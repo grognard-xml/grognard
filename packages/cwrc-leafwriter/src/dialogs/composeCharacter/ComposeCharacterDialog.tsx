@@ -249,6 +249,9 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
   const [idsText, setIdsText] = useState('⿰??');
   const idsEditingRef = useRef(false);
   const [middleTab, setMiddleTab] = useState(0);
+  // The boxes as they were when a split was only offered. The offered character stays in the
+  // middle column only while they are unchanged: a new composition replaces it.
+  const [offerParts, setOfferParts] = useState<ComposerSlot[] | null>(null);
   const [examineMode, setExamineMode] = useState<ExamineMode>('composition');
   const [lookupChar, setLookupChar] = useState<string | null>(null);
   const [lookupInfo, setLookupInfo] = useState<CharInfo | null>(null);
@@ -331,7 +334,9 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
     examineMode === 'lookup'
       ? lookupChar
       : (preview?.existingUnicodeChar ??
-        (breakResult?.status === 'ok' && !breakResult.loaded ? breakResult.char : null));
+        (breakResult?.status === 'ok' && !breakResult.loaded && offerParts === parts
+          ? breakResult.char
+          : null));
 
   useEffect(() => {
     if (!examineChar) {
@@ -409,6 +414,7 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
   const offerDecomposition = (char: string, options: string[]) => {
     const parsed = parseIdsToComposerTree(options[0] ?? '');
     if (!parsed) return;
+    setOfferParts(parts);
     setBreakResult({
       status: 'ok',
       char,
