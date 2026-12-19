@@ -45,4 +45,23 @@ describe('Tagger.splitTag', () => {
     expect(new Set(segs.map((el) => el.id)).size).toBe(2);
     expect(segs.map((el) => el.id)).not.toContain('dom_s');
   });
+
+  it.each([
+    ['end', 6, 'abcdef', ''],
+    ['start', 0, '', 'abcdef'],
+  ])('keeps a caret target when the tag is split at its %s', (_, offset, first, second) => {
+    const seg = document.createElement('span');
+    seg.setAttribute('_tag', 'seg');
+    seg.setAttribute('id', 'dom_s');
+    seg.setAttribute('_attributes', '{}');
+    seg.textContent = 'abcdef';
+    const { body, writer } = setup(seg.outerHTML, offset);
+
+    writer.tagger.splitTag();
+
+    const halves = Array.from(body.querySelectorAll('[_tag="seg"]')).map((el) => el.textContent);
+    expect(halves.map((t) => t!.replace('\uFEFF', ''))).toEqual([first, second]);
+    const [location] = writer.editor.selection.setCursorLocation.mock.calls.at(-1);
+    expect(location.data.length).toBeGreaterThan(0);
+  });
 });

@@ -569,6 +569,10 @@ class Tagger {
       return;
     }
 
+    // Keep the state before the split as an undo level; adding one only afterwards leaves
+    // nothing to undo to.
+    this.writer.editor?.undoManager.add();
+
     parent.normalize();
     //@ts-expect-error
     textNode.splitText(range.startOffset);
@@ -576,8 +580,10 @@ class Tagger {
     // Each text run becomes its own copy of the tag. Cloning the element keeps every attribute,
     // including the `_attributes` JSON, whose quotes a hand-built HTML string would break.
     let lastChild: Node | undefined;
+    const halves: Text[] = [];
     for (const child of Array.from(parent.childNodes)) {
       if (child.nodeType !== Node.TEXT_NODE) continue;
+      halves.push(child as Text);
       const copy = parent.cloneNode(false) as HTMLElement;
       parent.insertBefore(copy, child);
       copy.appendChild(child);
@@ -589,9 +595,12 @@ class Tagger {
     }
     $(parent).contents().unwrap();
 
+    // A caret cannot sit in an empty inline element: the browser drops the selection and the
+    // view jumps to the top. A split at an end leaves one half empty, so give it a placeholder.
+    for (const text of halves) if (text.data === '') text.data = '\uFEFF';
     if (lastChild) {
-      //@ts-expect-error
-      this.writer.editor?.selection.setCursorLocation(lastChild); // TODO doesn't work with spans on Chrome (at least)
+      const text = lastChild as Text;
+      this.writer.editor?.selection.setCursorLocation(text, text.data === '\uFEFF' ? 1 : 0);
     }
 
     this.writer.editor?.undoManager.add();
