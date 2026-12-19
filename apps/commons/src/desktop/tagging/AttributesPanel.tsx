@@ -156,6 +156,8 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
     schemaAttributesRef.current = [];
     setTagElement(null);
     setTagName('');
+    setAddAttrName('');
+    setAddAttrValue('');
     setSchemaAttributes([]);
     setValues({});
     setPropagatableMatchCount(0);
@@ -237,6 +239,11 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
 
       const elementChanged = element !== lastSyncedElementRef.current;
       if (!force && !elementChanged) return;
+      // A half-filled "add attribute" row belongs to the tag it was started on.
+      if (elementChanged) {
+        setAddAttrName('');
+        setAddAttrValue('');
+      }
 
       const generation = ++syncGenerationRef.current;
       lastSyncedElementRef.current = element;
