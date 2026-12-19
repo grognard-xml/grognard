@@ -47,6 +47,7 @@ import {
   insertGlyphFromImageFile,
   insertGlyphFromRemoteImageUrl,
 } from '../../utilities/glyphEditor';
+import { findGlyphToDelete } from '../../utilities/glyphAtCaret';
 import {
   gaijiChoiceForKey,
   htmlHasImages,
@@ -2420,6 +2421,37 @@ export const tinymceWrapperInit = function ({
         writer.tagger.removeTag(id);
       }
       return;
+    }
+
+    // Backspace/Delete on a glyph image: remove it when it is selected or right beside the caret.
+    // It is a character, so a locked text keeps it like any other.
+    if (
+      isBackspaceOrDelete(event) &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      writer.isReadOnly !== true &&
+      writer.isTextLocked !== true
+    ) {
+      const glyph = findGlyphToDelete(
+        writer.editor.selection.getRng(),
+        isBackspace(event) ? 'backward' : 'forward',
+      );
+      if (glyph) {
+        event.preventDefault();
+        event.stopPropagation();
+        let id = glyph.getAttribute('id');
+        if (!id) {
+          id = writer.getUniqueId('dom_');
+          glyph.setAttribute('id', id);
+        }
+        clearTagBoundaryState();
+        const glyphId = id;
+        // Transact so the state before the removal is kept, or there is nothing to undo to.
+        writer.editor.undoManager.transact(() => writer.tagger.removeStructureTag(glyphId, true));
+        return;
+      }
     }
 
     // Backspace/Delete at a tag boundary: unwrap the tag — but only the key that actually
