@@ -332,7 +332,6 @@ describe('EntitySqliteRepository', () => {
     await repository.createEntity({
       id: 'person-retype',
       kind: 'person',
-      uuid: 'uuid-person-retype',
       now: '2026-12-14T00:00:00.000Z',
     });
     await repository.addName({
