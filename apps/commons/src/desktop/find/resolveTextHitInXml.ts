@@ -191,3 +191,27 @@ export const resolveTextHitInXml = (
 
   return null;
 };
+
+/**
+ * Like `resolveTextHitInXml`, for a match that may cross tags: where its first character and its
+ * last one are. `from` and `to` are the same object when it lies in one run of text.
+ */
+export const resolveTextRangeInXml = (
+  content: string,
+  start: number,
+  end: number,
+): { from: ResolvedTextHit; to: ResolvedTextHit } | null => {
+  const single = resolveTextHitInXml(content, start, end);
+  if (single) return { from: single, to: single };
+  if (start < 0 || end <= start || end > content.length) return null;
+
+  const entity = /^&[^;<&]{1,11};/.exec(content.slice(start, end))?.[0];
+  const firstEnd = start + (entity?.length ?? ((content.codePointAt(start) ?? 0) > 0xffff ? 2 : 1));
+  const lastEntity = /&[^;<&]{1,11};$/.exec(content.slice(start, end))?.[0];
+  const lastStart =
+    end - (lastEntity?.length ?? (/[\udc00-\udfff]/.test(content[end - 1] ?? '') ? 2 : 1));
+
+  const from = resolveTextHitInXml(content, start, firstEnd);
+  const to = resolveTextHitInXml(content, lastStart, end);
+  return from && to ? { from, to } : null;
+};

@@ -1,4 +1,5 @@
-import { compileFindRegex } from './regexPatternUtils';
+import { extractPlainRuns } from './plainTextSearch';
+import { compileFindLiteralRegex, compileFindRegex } from './regexPatternUtils';
 import { isReplaceableTextHit } from './replaceText';
 import type { TextHit, VisibleSnippet } from './types';
 
@@ -260,3 +261,51 @@ export const searchInContent = (
   if (useRegex) return searchRegexInContent(content, query, ignoreCase);
   return searchLiteralInContent(content, query, ignoreCase);
 };
+
+/** Matches in the text as it reads, across tags; `start` and `end` are offsets in the XML. */
+export const searchPlainText = (
+  content: string,
+  query: string,
+  useRegex: boolean,
+  ignoreCase = false,
+): TextHit[] => {
+  if (!query) return [];
+  const regex = useRegex
+    ? compileFindRegex(query, ignoreCase)
+    : compileFindLiteralRegex(query, ignoreCase);
+
+  const ranges: { end: number; start: number }[] = [];
+  for (const run of extractPlainRuns(content)) {
+    for (const match of run.text.matchAll(regex)) {
+      if (!match[0]) continue;
+      ranges.push({
+        start: run.starts[match.index]!,
+        end: run.ends[match.index + match[0].length - 1]!,
+      });
+    }
+  }
+
+  // Notes are searched apart from the text around them: put the matches back in reading order.
+  ranges.sort((a, b) => a.start - b.start);
+
+  return ranges.map(({ start, end }, matchIndex) => ({
+    matchIndex,
+    start,
+    end,
+    ...offsetToLineColumn(content, start),
+    snippet: buildVisibleSnippet(content, start, end),
+    replaceable: isReplaceableTextHit(content, start, end),
+  }));
+};
+
+/** The one way a document is searched: as it reads in the Visual editor, as XML in Source. */
+export const searchDocument = (
+  content: string,
+  query: string,
+  useRegex: boolean,
+  ignoreCase: boolean,
+  visualMode: boolean,
+): TextHit[] =>
+  visualMode
+    ? searchPlainText(content, query, useRegex, ignoreCase)
+    : searchInContent(content, query, useRegex, ignoreCase);

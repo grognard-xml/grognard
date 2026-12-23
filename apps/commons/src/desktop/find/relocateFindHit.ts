@@ -1,5 +1,5 @@
 import { contentSignature } from './resultsFreshness';
-import { searchInContent } from './textSearchUtils';
+import { searchDocument } from './textSearchUtils';
 import { filterHitsForWysiwygEditor } from './wysiwygVisibleHits';
 import type { PendingFindJump } from './types';
 
@@ -25,7 +25,7 @@ export const relocateFindHit = (
     return { start: jump.start, end: jump.end };
   }
 
-  let hits = searchInContent(content, jump.query, jump.useRegex, jump.ignoreCase);
+  let hits = searchDocument(content, jump.query, jump.useRegex, jump.ignoreCase, visualMode);
   if (visualMode) hits = filterHitsForWysiwygEditor(content, hits);
   const hit = hits[jump.matchIndexInFile];
   return hit ? { start: hit.start, end: hit.end } : null;

@@ -6,7 +6,7 @@ import { matchesDocScope, type DocScope } from './docScope';
 import { getCompanionTranslationFilePaths } from './translationCompanionResults';
 import { filterHitsForWysiwygEditor } from './wysiwygVisibleHits';
 import { tryCompileFindRegex } from './regexPatternUtils';
-import { searchInContent } from './textSearchUtils';
+import { searchDocument } from './textSearchUtils';
 import { syncActiveVisualTabContent } from './liveVisualContent';
 import { contentSignature } from './resultsFreshness';
 import type { FindFileResult } from './types';
@@ -37,8 +37,9 @@ const buildFileResult = (
   useRegex: boolean,
   ignoreCase: boolean,
 ) => {
-  let matches = searchInContent(content, query, useRegex, ignoreCase);
-  if (!isSourceEditorMode()) {
+  const visualMode = !isSourceEditorMode();
+  let matches = searchDocument(content, query, useRegex, ignoreCase, visualMode);
+  if (visualMode) {
     matches = filterHitsForWysiwygEditor(content, matches);
   }
   if (matches.length === 0) return null;

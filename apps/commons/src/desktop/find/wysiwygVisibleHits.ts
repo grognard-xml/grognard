@@ -1,4 +1,4 @@
-import { resolveTextHitInXml } from './resolveTextHitInXml';
+import { resolveTextRangeInXml } from './resolveTextHitInXml';
 import type { TextHit } from './types';
 
 const HIDDEN_HEADER_TAGS = ['teiHeader', 'header'];
@@ -93,10 +93,10 @@ export const isHitVisibleInWysiwygEditor = (
     return false;
   }
 
-  const resolved = resolveTextHitInXml(content, start, end);
+  const resolved = resolveTextRangeInXml(content, start, end);
   if (!resolved) return false;
 
-  return !HIDDEN_HEADER_TAGS.some((tag) => resolved.teiXPath.includes(`/${tag}[`));
+  return !HIDDEN_HEADER_TAGS.some((tag) => resolved.from.teiXPath.includes(`/${tag}[`));
 };
 
 export const filterHitsForWysiwygEditor = (content: string, hits: TextHit[]): TextHit[] => {

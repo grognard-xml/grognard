@@ -8,14 +8,14 @@ import type { FindHighlightMode } from './types';
 
 /** Jump to a hit by TEI xpath — scroll + optional single-span highlight (undo-safe). */
 export const jumpToWysiwygFindHit = (
-  resolved: ResolvedTextHit,
+  { from, to }: { from: ResolvedTextHit; to: ResolvedTextHit },
   highlightMode: FindHighlightMode,
 ): boolean => {
   if (highlightMode !== 'scroll-only') {
-    highlightTextHitInEditor(resolved);
+    highlightTextHitInEditor(from, to);
   }
 
-  const scrolled = scrollToTextHitInEditor(resolved);
+  const scrolled = scrollToTextHitInEditor(from);
 
   return scrolled;
 };

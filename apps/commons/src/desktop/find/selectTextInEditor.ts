@@ -16,6 +16,18 @@ const unhideNotes = (element: Element) => {
   }
 };
 
+/** The editor holds U+FEFF placeholders that the XML, and so a match's offsets, do not. */
+const visibleLength = (text: string) => text.replace(/\uFEFF/g, '').length;
+
+/** Index in `text` of its `n`th character, not counting placeholders. */
+const rawOffset = (text: string, n: number) => {
+  let seen = -1;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '\uFEFF' && ++seen === n) return i;
+  }
+  return text.length;
+};
+
 const locateCharacterRange = (
   element: Element,
   startChar: number,
@@ -26,7 +38,7 @@ const locateCharacterRange = (
 
   const walk = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      const len = node.textContent?.length ?? 0;
+      const len = visibleLength(node.textContent ?? '');
       if (len > 0) {
         textSpans.push({ node: node as Text, start: pos, end: pos + len });
         pos += len;
@@ -41,29 +53,21 @@ const locateCharacterRange = (
 
   walk(element);
 
-  let startNode: Text | null = null;
-  let startOff = 0;
-  let endNode: Text | null = null;
-  let endOff = 0;
+  // A boundary between two nodes is the start of the second for `startChar`, and the end of the
+  // first for `endChar`.
+  const first = textSpans.find((span) => startChar >= span.start && startChar < span.end);
+  const last = textSpans.find((span) => endChar > span.start && endChar <= span.end);
+  if (!first || !last) return null;
 
-  for (const span of textSpans) {
-    if (!startNode && startChar >= span.start && startChar <= span.end) {
-      startNode = span.node;
-      startOff = startChar - span.start;
-    }
-    if (endChar >= span.start && endChar <= span.end) {
-      endNode = span.node;
-      endOff = endChar - span.start;
-      break;
-    }
-  }
-
-  if (!startNode || !endNode) return null;
-
-  return { startNode, startOff, endNode, endOff };
+  return {
+    startNode: first.node,
+    startOff: rawOffset(first.node.data, startChar - first.start),
+    endNode: last.node,
+    endOff: rawOffset(last.node.data, endChar - last.start - 1) + 1,
+  };
 };
 
-let activeFindHighlightSpan: HTMLSpanElement | null = null;
+let activeFindHighlightSpans: HTMLSpanElement[] = [];
 
 const STYLE_ELEMENT_ID = 'lw-find-highlight-styles';
 
@@ -93,21 +97,34 @@ const ensureHighlightStyles = (doc: Document) => {
 };
 
 const unwrapActiveFindHighlight = () => {
-  if (!activeFindHighlightSpan) return;
+  for (const span of activeFindHighlightSpans) {
+    const parent = span.parentNode;
+    if (!parent) continue;
 
-  const span = activeFindHighlightSpan;
-  const parent = span.parentNode;
-  if (!parent) {
-    activeFindHighlightSpan = null;
-    return;
+    while (span.firstChild) {
+      parent.insertBefore(span.firstChild, span);
+    }
+    parent.removeChild(span);
+    parent.normalize?.();
   }
+  activeFindHighlightSpans = [];
+};
 
-  while (span.firstChild) {
-    parent.insertBefore(span.firstChild, span);
+/** The text nodes from `startNode` to `endNode`, leaving out notes the match only steps over. */
+const textNodesBetween = (body: HTMLElement, startNode: Text, endNode: Text): Text[] => {
+  const noteOf = (node: Text) => node.parentElement?.closest('[_tag="note"]') ?? null;
+  const note = noteOf(startNode);
+  const walker = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  walker.currentNode = startNode;
+
+  const nodes = [startNode];
+  let node: Node | null = startNode;
+  while (node !== endNode) {
+    node = walker.nextNode();
+    if (!node) break;
+    if (noteOf(node as Text) === note) nodes.push(node as Text);
   }
-  parent.removeChild(span);
-  parent.normalize?.();
-  activeFindHighlightSpan = null;
+  return nodes;
 };
 
 export const clearActiveFindHighlightInEditor = () => {
@@ -118,50 +135,56 @@ export const clearActiveFindHighlightInEditor = () => {
   });
 };
 
-/** Highlight the matched characters in WYSIWYG without polluting the undo stack. */
-export const highlightTextHitInEditor = (resolved: ResolvedTextHit): boolean => {
+/** Where one end of a match is in the editor. */
+const locateHit = (body: HTMLElement, resolved: ResolvedTextHit) => {
+  const element = findEditorNodeByTeiXPath(body, resolved.teiXPath);
+  if (!element) return null;
+
+  unhideNotes(element);
+  return locateCharacterRange(element, resolved.startInElementText, resolved.endInElementText);
+};
+
+/**
+ * Highlight the matched characters in WYSIWYG without polluting the undo stack. For a match that
+ * crosses tags, `to` is where its last character is.
+ */
+export const highlightTextHitInEditor = (from: ResolvedTextHit, to = from): boolean => {
   const editor = window.writer?.editor;
   const body = editor?.getBody();
   if (!editor || !body) return false;
 
-  const element = findEditorNodeByTeiXPath(body, resolved.teiXPath);
-  if (!element) return false;
+  // Unwrapping rejoins text nodes, so clear the old highlight before locating the new one.
+  runWithoutEditorUndo(unwrapActiveFindHighlight);
 
-  unhideNotes(element);
-
-  const range = locateCharacterRange(
-    element,
-    resolved.startInElementText,
-    resolved.endInElementText,
-  );
-  if (!range || range.startNode !== range.endNode) return false;
+  const first = locateHit(body, from);
+  const last = to === from ? first : locateHit(body, to);
+  if (!first || !last) return false;
 
   runWithoutEditorUndo(() => {
-    unwrapActiveFindHighlight();
-
-    const doc = range.startNode.ownerDocument;
+    const doc = body.ownerDocument;
     ensureHighlightStyles(doc);
 
-    let matchNode = range.startNode;
-    if (range.startOff > 0) {
-      matchNode = range.startNode.splitText(range.startOff);
+    for (const node of textNodesBetween(body, first.startNode, last.endNode)) {
+      const startOff = node === first.startNode ? first.startOff : 0;
+      const endOff = node === last.endNode ? last.endOff : node.length;
+      if (endOff <= startOff) continue;
+
+      const matchNode = startOff > 0 ? node.splitText(startOff) : node;
+      if (endOff - startOff < matchNode.length) matchNode.splitText(endOff - startOff);
+
+      const span = doc.createElement('span');
+      span.className = 'lw-find-hit-active';
+      span.setAttribute('data-lw-find-active', '1');
+      matchNode.parentNode?.insertBefore(span, matchNode);
+      span.appendChild(matchNode);
+      activeFindHighlightSpans.push(span);
     }
 
-    const matchLen = range.endOff - range.startOff;
-    if (matchLen < (matchNode.textContent?.length ?? 0)) {
-      matchNode.splitText(matchLen);
-    }
-
-    const span = doc.createElement('span');
-    span.className = 'lw-find-hit-active';
-    span.setAttribute('data-lw-find-active', '1');
-    matchNode.parentNode?.insertBefore(span, matchNode);
-    span.appendChild(matchNode);
-    activeFindHighlightSpan = span;
-    markWysiwygActiveFindLine(body, span);
+    const [firstSpan] = activeFindHighlightSpans;
+    if (firstSpan) markWysiwygActiveFindLine(body, firstSpan);
   });
 
-  return true;
+  return activeFindHighlightSpans.length > 0;
 };
 
 /** Patch matched text in the WYSIWYG editor without reloading the whole document. */

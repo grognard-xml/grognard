@@ -1,5 +1,5 @@
 import { clearFindHighlights } from './findEditorHighlights';
-import { resolveTextHitInXml } from './resolveTextHitInXml';
+import { resolveTextRangeInXml } from './resolveTextHitInXml';
 import {
   applyFindJumpInSourceEditor,
   getActiveEditorContent,
@@ -70,7 +70,7 @@ export const performFindJump = ({
     });
   }
 
-  const resolved = resolveTextHitInXml(editorContent, start, end);
+  const resolved = resolveTextRangeInXml(editorContent, start, end);
   if (!resolved) {
     return false;
   }

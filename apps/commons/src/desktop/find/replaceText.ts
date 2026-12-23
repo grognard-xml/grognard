@@ -4,7 +4,7 @@ import {
   compileFindLiteralRegex,
   tryCompileFindRegex,
 } from './regexPatternUtils';
-import { searchInContent } from './textSearchUtils';
+import { searchDocument } from './textSearchUtils';
 
 const MARKUP_IN_SLICE = /[<>]/;
 
@@ -51,7 +51,8 @@ export const replaceAllInContent = (
   ignoreCase = false,
   allowMarkup = false,
 ): ReplaceAllResult => {
-  const hits = searchInContent(content, query, useRegex, ignoreCase);
+  // `allowMarkup` is Source mode, so this finds the same matches the results list shows.
+  const hits = searchDocument(content, query, useRegex, ignoreCase, !allowMarkup);
   if (hits.length === 0) {
     return { content, count: 0, skippedNonReplaceable: 0 };
   }

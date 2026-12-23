@@ -1,5 +1,6 @@
 import { parseTranslationFilePath } from '../translationFileNaming';
-import { resolveTextHitInXml } from './resolveTextHitInXml';
+import { extractPlainRuns } from './plainTextSearch';
+import { resolveTextRangeInXml } from './resolveTextHitInXml';
 
 const log = (..._args: unknown[]) => undefined;
 
@@ -52,8 +53,9 @@ export const resolveTranslationHitTarget = async (
 
   try {
     const content = await window.electronAPI.readFile(translationFilePath);
-    const resolved = resolveTextHitInXml(content, hitStart, hitEnd);
-    log('resolveTextHitInXml result', resolved);
+    const range = resolveTextRangeInXml(content, hitStart, hitEnd);
+    const resolved = range?.from;
+    log('resolveTextRangeInXml result', range);
     if (!resolved) return fallback;
 
     const doc = new DOMParser().parseFromString(content, 'application/xml');
@@ -80,12 +82,15 @@ export const resolveTranslationHitTarget = async (
     const corresp = node?.getAttribute('corresp') ?? null;
     const hashIndex = corresp?.indexOf('#') ?? -1;
     const unitId = corresp && hashIndex >= 0 ? corresp.slice(hashIndex + 1) : null;
-    const matchedText = content.slice(hitStart, hitEnd) || null;
+    const matchedText =
+      extractPlainRuns(content.slice(hitStart, hitEnd))
+        .map((run) => run.text)
+        .join('') || null;
     // Offsets are only meaningful relative to the unit itself — if the match was inside a
     // nested inline tag (e.g. <b>) rather than directly in the unit's text, node !== the
     // resolved element, and the offsets don't apply to the unit as a whole.
     const offsetInUnitText =
-      node === matchedElement
+      node === matchedElement && range?.from === range?.to
         ? { start: resolved.startInElementText, end: resolved.endInElementText }
         : null;
     log('offsetInUnitText', offsetInUnitText);

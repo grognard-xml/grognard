@@ -1,4 +1,4 @@
-import { offsetToLineColumn, searchInContent } from './textSearchUtils';
+import { offsetToLineColumn, searchDocument } from './textSearchUtils';
 import { filterHitsForWysiwygEditor } from './wysiwygVisibleHits';
 import type { FindFileResult } from './types';
 
@@ -79,8 +79,9 @@ export const updateResultsAfterSingleReplace = (
     }
   }
 
-  let matches = searchInContent(fileContent, query, useRegex, ignoreCase);
-  if (!isSourceEditorMode()) {
+  const visualMode = !isSourceEditorMode();
+  let matches = searchDocument(fileContent, query, useRegex, ignoreCase, visualMode);
+  if (visualMode) {
     matches = filterHitsForWysiwygEditor(fileContent, matches);
   }
 
