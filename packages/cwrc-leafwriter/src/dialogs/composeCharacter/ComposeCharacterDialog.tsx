@@ -5,6 +5,8 @@ import {
   ButtonBase,
   Chip,
   Divider,
+  FormControlLabel,
+  Switch,
   Tab,
   Tabs,
   TextField,
@@ -48,7 +50,8 @@ import {
   type KageBox,
 } from '../../utilities/kageCompose';
 import { renderKageToSvg } from '../../utilities/kageRenderer';
-import { automaticFormFor, nextFormOf } from '../../utilities/radicalForms';
+import { formChoicesFor, nextFormChoice, type FormChoice } from '../../utilities/glyphVariants';
+import { automaticFormFor } from '../../utilities/radicalForms';
 import {
   emptyProjectGlyphRegistry,
   projectGlyphKageComponentMap,
@@ -68,6 +71,8 @@ import { ComponentsCatalogue } from './ComponentsCatalogue';
 import { LayoutAdjustDialog } from './LayoutAdjustDialog';
 import { LayoutPalette, LayoutRegion, PART_NAMES } from './LayoutCanvas';
 
+/** Remembers the Normalise switch between openings. */
+const NORMALISE_KEY = 'grognard.composer.normalise';
 const GlyphThumbnail = ({ svg, size = 160 }: { svg: string; size?: number }) => (
   <Box
     sx={{
@@ -307,12 +312,16 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
     setLayoutBoxes(null);
   }, [operator]);
 
+  const [normalise, setNormalise] = useState(
+    () => window.localStorage.getItem(NORMALISE_KEY) !== 'off',
+  );
+
   const preview = useMemo(() => {
     if (!parts.every((part) => isSlotReady(part, registry))) return null;
-    return previewComposerTree(operator, parts, registry, layoutBoxes);
+    return previewComposerTree(operator, parts, registry, layoutBoxes, { normalise });
     // glyphwikiReady: re-run once the GlyphWiki index arrives, so its matches show.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [operator, parts, registry, layoutBoxes, glyphwikiReady]);
+  }, [operator, parts, registry, layoutBoxes, glyphwikiReady, normalise]);
 
   const compositionIds = draftIds(operator, parts);
 
@@ -449,9 +458,10 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
   const selectedSlot = slotAt(parts, selection);
 
   /** The box the "Next form" button acts on: the selected one, when it is a
-   * single character that is a form of some radical, with the character it
-   * is drawn as now (the one its position calls for, unless an exact one was
-   * chosen) and the one the button would switch to. */
+   * single character with another shape to offer (a radical's other form, or
+   * one of GlyphWiki's variant glyphs of it), with the shape it is drawn in
+   * now (the one its position calls for, unless an exact one was chosen) and
+   * the one the button would switch to. */
   const formCycle = (() => {
     if (!selectedSlot || selectedSlot.kind !== 'leaf') return null;
     const typed = selectedSlot.input.trim();
@@ -459,20 +469,29 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
     const parentPath = selection.slice(0, -1);
     const parent = parentPath.length === 0 ? null : slotAt(parts, parentPath);
     const parentOperator = parent?.kind === 'nested' ? parent.operator : operator;
-    const shown = selectedSlot.exactForm
-      ? typed
-      : (automaticFormFor(typed, parentOperator, selection[selection.length - 1] ?? 0) ?? typed);
-    const next = nextFormOf(shown);
+    const partIndex = selection[selection.length - 1] ?? 0;
+    const shown: FormChoice = selectedSlot.glyphVariant
+      ? { char: typed, glyph: selectedSlot.glyphVariant }
+      : {
+          char: selectedSlot.exactForm
+            ? typed
+            : (automaticFormFor(typed, parentOperator, partIndex) ?? typed),
+        };
+    const next = nextFormChoice(formChoicesFor(shown.char, parentOperator, partIndex), shown);
     return next ? { shown, next } : null;
   })();
+
+  const formLabel = (choice: FormChoice) =>
+    choice.glyph ? `${choice.char} (variant ${choice.glyph})` : choice.char;
 
   const handleNextForm = () => {
     if (!formCycle || !selectedSlot || selectedSlot.kind !== 'leaf') return;
     setParts(
       replaceSlotAt(parts, selection, {
         kind: 'leaf',
-        input: formCycle.next,
+        input: formCycle.next.char,
         exactForm: true,
+        ...(formCycle.next.glyph ? { glyphVariant: formCycle.next.glyph } : {}),
       }),
     );
   };
@@ -688,11 +707,26 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
             fullWidth
             helperText="LR / UD / … expand to ⿰ / ⿱ / …"
           />
+          <Tooltip title="On: other spellings of a character find it too (⿰豸者 gives 豬). Off: only its main decomposition does.">
+            <FormControlLabel
+              label="Normalise"
+              control={
+                <Switch
+                  size="small"
+                  checked={normalise}
+                  onChange={(event) => {
+                    setNormalise(event.target.checked);
+                    window.localStorage.setItem(NORMALISE_KEY, event.target.checked ? 'on' : 'off');
+                  }}
+                />
+              }
+            />
+          </Tooltip>
           <Tooltip
             title={
               formCycle
-                ? `Change the selected box from ${formCycle.shown} to ${formCycle.next}`
-                : 'Select a box that holds a radical (言, 人, 水 ...) to cycle through its forms'
+                ? `Change the selected box from ${formLabel(formCycle.shown)} to ${formLabel(formCycle.next)}`
+                : 'Select a box that holds a character (言, 人, 虎 ...) to cycle through its forms'
             }
           >
             <span>

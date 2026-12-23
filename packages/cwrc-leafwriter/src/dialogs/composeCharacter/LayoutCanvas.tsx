@@ -261,7 +261,27 @@ const SlotCell = ({
           },
         }}
       />
-      {positionForm && (
+      {slot.glyphVariant && (
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ lineHeight: 1.2, textAlign: 'center' }}
+        >
+          variant {slot.glyphVariant} ·{' '}
+          <Link
+            component="button"
+            type="button"
+            variant="caption"
+            onClick={(event) => {
+              event.stopPropagation();
+              onChange({ kind: 'leaf', input: slot.input, exactForm: true });
+            }}
+          >
+            use plain {typed}
+          </Link>
+        </Typography>
+      )}
+      {positionForm && !slot.glyphVariant && (
         <Typography
           variant="caption"
           color="text.secondary"

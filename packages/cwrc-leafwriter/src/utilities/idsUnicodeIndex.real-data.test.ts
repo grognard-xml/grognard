@@ -19,3 +19,11 @@ describe('findEncodedCharacterForIds (real bundled data)', () => {
     expect(findEncodedCharacterForIds('⿰牙齒')).toBeNull();
   });
 });
+
+describe('Normalise', () => {
+  it('finds a character by an alternative spelling only when on', () => {
+    expect(findEncodedCharacterForIds('⿰豸者')).toBe('豬');
+    expect(findEncodedCharacterForIds('⿰豸者', { normalise: false })).toBeNull();
+    expect(findEncodedCharacterForIds('⿰豕者', { normalise: false })).toBe('豬');
+  });
+});

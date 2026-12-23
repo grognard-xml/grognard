@@ -37,30 +37,56 @@ const withBaseRadicals = (ids: string): string =>
     .map((char) => formsOf(char)[0] ?? char)
     .join('');
 
-let byBaseRadicals: Map<string, string | null> | null = null;
+/** Each character's first-listed decomposition only. The data lists a character's primary
+ * form first; what follows are other spellings, some with a look-alike component
+ * (豬 as ⿰豸者 as well as ⿰豕者). */
+let primary: RawEntry[] | null = null;
+
+const primaryEntries = (): RawEntry[] => {
+  if (primary) return primary;
+  const seen = new Set<string>();
+  primary = RAW_ENTRIES.filter(([, char]) => !seen.has(char) && Boolean(seen.add(char)));
+  return primary;
+};
+
+let primaryByIds: Map<string, string> | null = null;
 
 /** Base-radical IDS -> character; `null` when two different characters share it,
  * because then the radical forms alone cannot tell them apart. */
-const baseRadicalIndex = (): Map<string, string | null> => {
-  if (byBaseRadicals) return byBaseRadicals;
-  byBaseRadicals = new Map();
-  for (const [ids, char] of RAW_ENTRIES) {
+const baseRadicalMap = (entries: RawEntry[]): Map<string, string | null> => {
+  const map = new Map<string, string | null>();
+  for (const [ids, char] of entries) {
     const key = withBaseRadicals(ids);
-    const known = byBaseRadicals.get(key);
-    if (known === undefined) byBaseRadicals.set(key, char);
-    else if (known !== char) byBaseRadicals.set(key, null);
+    const known = map.get(key);
+    if (known === undefined) map.set(key, char);
+    else if (known !== char) map.set(key, null);
   }
-  return byBaseRadicals;
+  return map;
 };
+
+let byBaseRadicals: Map<string, string | null> | null = null;
+let primaryByBaseRadicals: Map<string, string | null> | null = null;
 
 /** The already-assigned Unicode character for this IDS string (e.g.
  * "⿰言某" -> "謀"), or `null` if this structure has no standard
  * decomposition on record - most compositions won't match, but per
  * composer-visual-redesign.md's own empirical check, a real fraction do.
  * An exact match wins; failing that, the radicals are compared by family, so
- * "⿰業刀" finds 𠟪, which the data records as "⿰業刂". */
-export const findEncodedCharacterForIds = (ids: string): string | null =>
-  index().get(ids) ?? baseRadicalIndex().get(withBaseRadicals(ids)) ?? null;
+ * "⿰業刀" finds 𠟪, which the data records as "⿰業刂".
+ * With `normalise` (the default) a character's alternative spellings find it
+ * too; without it only its first-listed decomposition does. */
+export const findEncodedCharacterForIds = (
+  ids: string,
+  { normalise = true }: { normalise?: boolean } = {},
+): string | null => {
+  if (normalise) {
+    byBaseRadicals ??= baseRadicalMap(RAW_ENTRIES);
+    return index().get(ids) ?? byBaseRadicals.get(withBaseRadicals(ids)) ?? null;
+  }
+  primaryByIds ??= new Map(primaryEntries());
+  primaryByBaseRadicals ??= baseRadicalMap(primaryEntries());
+  return primaryByIds.get(ids) ?? primaryByBaseRadicals.get(withBaseRadicals(ids)) ?? null;
+};
 
 let byChar: Map<string, string[]> | null = null;
 

@@ -22,6 +22,10 @@ export type ComposerSlot =
       /** The scholar chose this exact character, so it is drawn as typed
        * instead of in the form its position calls for (see `radicalForms.ts`). */
       exactForm?: boolean;
+      /** The scholar chose one of GlyphWiki's variant shapes of this character (the 虎
+       * with the long bottom stroke): its glyph name, drawn instead of the character's
+       * own. The IDS keeps the character (see `glyphVariants.ts`). */
+      glyphVariant?: string;
     }
   | { kind: 'nested'; operator: IdsOperator; parts: ComposerSlot[] };
 
@@ -230,3 +234,11 @@ export const effectiveLeafInput = (
   if (Array.from(typed).length !== 1) return slot.input;
   return automaticFormFor(typed, operator, partIndex) ?? slot.input;
 };
+
+/** What the geometry is built from: the variant glyph the scholar chose, or the character
+ * `effectiveLeafInput` gives. Only the drawing uses it, never the IDS. */
+export const drawnLeafInput = (
+  slot: Extract<ComposerSlot, { kind: 'leaf' }>,
+  operator: IdsOperator,
+  partIndex: number,
+): string => slot.glyphVariant ?? effectiveLeafInput(slot, operator, partIndex);

@@ -1,5 +1,5 @@
 import type Writer from '../js/Writer';
-import { effectiveLeafInput, type ComposerSlot } from './composerTree';
+import { drawnLeafInput, effectiveLeafInput, type ComposerSlot } from './composerTree';
 import { insertGlyph } from './glyphEditor';
 import { findGlyphwikiCandidates, type GlyphwikiCandidate } from './glyphwikiIndex';
 import { findEncodedCharacterForIds } from './idsUnicodeIndex';
@@ -176,14 +176,18 @@ const resolveSlotForPreview = (
   if (slot.kind === 'leaf') {
     // The geometry uses the form this position calls for; the IDS keeps what was typed.
     const drawn = resolveComponentInput(
-      effectiveLeafInput(slot, context.operator, context.index),
+      drawnLeafInput(slot, context.operator, context.index),
       registry,
     );
     const typed = resolveComponentInput(slot.input, registry);
     return {
       name: drawn.name,
       ids: displayNameFor(typed.name),
-      drawnIds: displayNameFor(drawn.name),
+      // A variant glyph is still the character it is a shape of.
+      drawnIds: displayNameFor(
+        resolveComponentInput(effectiveLeafInput(slot, context.operator, context.index), registry)
+          .name,
+      ),
       components: {},
     };
   }
@@ -221,6 +225,8 @@ export const previewComposerTree = (
   parts: ComposerSlot[],
   registry: ProjectGlyphRegistry,
   layoutBoxes?: KageBox[] | null,
+  /** Whether a character's alternative spellings count as that character. */
+  matching: { normalise?: boolean } = {},
 ): ComposePreview => {
   previewSyntheticCounter = 0;
   const resolvedParts = parts.map((part, index) =>
@@ -249,7 +255,8 @@ export const previewComposerTree = (
     // The drawn form decides: 差 + 刀 drawn as 刂 is 𠞊, while 差 + an exact 刀 is 𱐡.
     existingUnicodeChar: handAdjusted
       ? null
-      : (findEncodedCharacterForIds(drawnIds) ?? findEncodedCharacterForIds(ids)),
+      : (findEncodedCharacterForIds(drawnIds, matching) ??
+        findEncodedCharacterForIds(ids, matching)),
     // A direct component-pair search only makes sense for a plain two-leaf
     // binary composition - the bundled GlyphWiki compound index is strictly
     // pairs (see build-glyphwiki-compound-index.mjs), so a three-part (⿲/⿳)
@@ -362,7 +369,7 @@ const persistSlot = async (
 ): Promise<PersistSlotResult> => {
   if (slot.kind === 'leaf') {
     const drawn = resolveComponentInput(
-      effectiveLeafInput(slot, context.operator, context.index),
+      drawnLeafInput(slot, context.operator, context.index),
       registry.current,
     );
     const typed = resolveComponentInput(slot.input, registry.current);

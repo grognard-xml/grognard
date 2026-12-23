@@ -1403,6 +1403,8 @@ The last step of an import (and `finalize_body` run over a file already in the p
 - In the Database window's edit form, the full name no longer shows authority badges, and family names now show them when the same authority gave the full name and the given name.
 - Where authorities agree on a value, one accept or reject now settles it for all of them. Dates, coordinates, descriptions, and administrative levels keep their authority badge after you accept them.
 - On a record, a value still waiting for review (a name, nationality, place of origin, role, description, administrative level, or coordinates) now has accept and reject beside it, instead of appearing a second time in the list below. The record's full name no longer shows authority badges.
+- In the character composer, **Next form** now also offers the shapes GlyphWiki draws a character in inside other characters, such as 虎 with the long bottom stroke that wraps the part it holds (as in 𧆰), those used in the selected box's position first. The IDS keeps the plain character.
+- The character composer has a **Normalise** switch. On (the default), any spelling on record finds the existing character, so ⿰豸者 gives 豬. Off, only a character's main decomposition does, and other spellings build a new glyph.
 
 ### Attributes panel and Split Tag fixes
 
