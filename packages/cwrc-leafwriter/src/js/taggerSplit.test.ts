@@ -34,7 +34,7 @@ describe('Tagger.splitTag', () => {
     writer.tagger.splitTag();
 
     const segs = Array.from(body.querySelectorAll('[_tag="seg"]'));
-    expect(segs.map((el) => el.textContent)).toEqual(['abc', 'def']);
+    expect(segs.map((el) => el.textContent!.replace(/\uFEFF/g, ''))).toEqual(['abc', 'def']);
     for (const el of segs) {
       expect(writer.tagger.getAttributesForTag(el)).toEqual({
         'xml:id': 'seg1',
@@ -59,7 +59,9 @@ describe('Tagger.splitTag', () => {
 
     writer.tagger.splitTag();
 
-    const halves = Array.from(body.querySelectorAll('[_tag="seg"]')).map((el) => el.textContent);
+    const halves = Array.from(body.querySelectorAll('[_tag="seg"]')).map((el) =>
+      el.textContent!.replace(/\uFEFF/g, ''),
+    );
     expect(halves.map((t) => t!.replace('\uFEFF', ''))).toEqual([first, second]);
     const [location] = writer.editor.selection.setCursorLocation.mock.calls.at(-1);
     expect(location.data.length).toBeGreaterThan(0);
@@ -79,7 +81,7 @@ describe('Tagger.splitTag', () => {
     writer.tagger.splitTag();
 
     const segs = Array.from(body.querySelectorAll('[_tag="seg"]'));
-    expect(segs.map((el) => el.textContent)).toEqual(['a', 'bCDefGHij']);
+    expect(segs.map((el) => el.textContent!.replace(/\uFEFF/g, ''))).toEqual(['a', 'bCDefGHij']);
     // The inner tags stay inside the tag, with the ids entities and panels know them by.
     expect(Array.from(segs[1]!.children).map((el) => el.id)).toEqual(['dom_a', 'dom_b']);
   });
@@ -95,9 +97,11 @@ describe('Tagger.splitTag', () => {
     writer.tagger.splitTag();
 
     const segs = Array.from(body.querySelectorAll('[_tag="seg"]'));
-    expect(segs.map((el) => el.textContent)).toEqual(['abcde', 'fgh']);
+    expect(segs.map((el) => el.textContent!.replace(/\uFEFF/g, ''))).toEqual(['abcde', 'fgh']);
     const [location, offset] = writer.editor.selection.setCursorLocation.mock.calls.at(-1);
     expect(location.textContent.slice(offset)).toBe('fgh');
+    // Not offset 0: TinyMCE would move that caret into the first half.
+    expect(offset).toBe(1);
   });
 
   it('puts the caret at the start of a second half that begins with a tag', () => {
@@ -106,9 +110,9 @@ describe('Tagger.splitTag', () => {
     writer.tagger.splitTag();
 
     const segs = Array.from(body.querySelectorAll('[_tag="seg"]'));
-    expect(segs.map((el) => el.textContent)).toEqual(['ab', 'CD']);
+    expect(segs.map((el) => el.textContent!.replace(/\uFEFF/g, ''))).toEqual(['ab', 'CD']);
     const [location, offset] = writer.editor.selection.setCursorLocation.mock.calls.at(-1);
-    expect(location).toBe(segs[1]);
-    expect(offset).toBe(0);
+    expect(location.parentNode).toBe(segs[1]);
+    expect(offset).toBe(1);
   });
 });

@@ -589,21 +589,25 @@ class Tagger {
 
     // A caret cannot sit in an empty inline element: the browser drops the selection and the
     // view jumps to the top. A split at an end leaves one half empty, so give it a placeholder.
-    for (const half of [parent, tail]) {
-      if (half.children.length === 0 && !half.textContent) half.textContent = '\uFEFF';
-    }
+    if (parent.children.length === 0 && !parent.textContent) parent.textContent = '\uFEFF';
 
-    // The cut leaves an empty text node behind when it falls at the edge of one.
+    // At offset 0 of the second half the caret shares a pixel with the end of the first, and
+    // TinyMCE moves it there when the keys are released, so attributes edited next went to the
+    // previous half. Put a zero-width character (stripped on export) ahead of the caret.
+    // The cut can leave an empty text node behind, when it falls at the edge of one.
     let first = tail.firstChild;
     while (first && first.nodeType === Node.TEXT_NODE && !(first as Text).data) {
       first = first.nextSibling;
     }
+    let caretText: Text;
     if (first?.nodeType === Node.TEXT_NODE) {
-      const text = first as Text;
-      this.writer.editor?.selection.setCursorLocation(text, text.data === '\uFEFF' ? 1 : 0);
+      caretText = first as Text;
+      if (!caretText.data.startsWith('\uFEFF')) caretText.insertData(0, '\uFEFF');
     } else {
-      this.writer.editor?.selection.setCursorLocation(tail, 0);
+      caretText = tail.ownerDocument.createTextNode('\uFEFF');
+      tail.insertBefore(caretText, first);
     }
+    this.writer.editor?.selection.setCursorLocation(caretText, 1);
 
     this.writer.editor?.undoManager.add();
     this.writer.event('contentChanged').publish();

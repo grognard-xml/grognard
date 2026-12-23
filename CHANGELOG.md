@@ -1409,5 +1409,6 @@ The last step of an import (and `finalize_body` run over a file already in the p
 ### Attributes panel and Split Tag fixes
 
 - **Split Tag** now cuts only at the caret. In an element with tagged text inside it, it used to split at every inner tag and leave those tags outside; it could also miss the caret altogether after earlier edits.
+- After **Split Tag** the caret stays in the second half, so attributes edited next go to that half. Releasing the keys used to move it back into the first.
 - In the Attributes panel, the attribute-name list (and fixed value lists) for a new attribute can be typed into as soon as you Tab to it. Tab or Enter takes the highlighted match.
 - A value typed in the Attributes panel is now written when you press Enter or leave the field, not while you type, so it can pass through an ID that is already taken. A refused value stays in the field after Enter so you can correct it.
