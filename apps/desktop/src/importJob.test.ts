@@ -219,10 +219,9 @@ describe('pause and resume', () => {
       },
     );
     const jobId = await mod.startImportJob(kanripoOptions());
-    await waitFor(
-      () => snapshotOf(jobId).juan.some((j) => j.stem === 'KR9z0001_002' && j.state === 'running'),
-      'second juan running',
-    );
+    // Wait for the call itself: a juan reads "running" before the importer is called, and a pause
+    // in that gap would leave the hanging call to happen after Resume, with nothing to abort it.
+    await waitFor(() => started === 2, 'second juan being processed');
 
     mod.pauseImportJob(jobId);
     await waitFor(() => snapshotOf(jobId).status === 'paused', 'paused');
