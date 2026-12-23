@@ -2,6 +2,7 @@ import { clearFindHighlights } from '@src/desktop/find/findEditorHighlights';
 import { openFindPanel } from '@src/desktop/desktopLeftPanelBridge';
 import { openApplicationSettings } from '@src/desktop/openApplicationSettings';
 import { promptAndApplySchemaUpdate } from '@src/desktop/schemaUpdateCheck';
+import { commitAttributeDraft } from '@src/desktop/tagging/attributeDraft';
 import { everythingIsUpToDate, gatherUpdateReport } from '@src/desktop/lookForUpdates';
 import { leafwriterAtom } from '@src/jotai';
 import { useActions, useAppState } from '@src/overmind';
@@ -223,16 +224,19 @@ export const useProjectMenu = () => {
       }
 
       if (action === 'save') {
+        commitAttributeDraft();
         void saveCurrentDocument();
         return;
       }
 
       if (action === 'save-as') {
+        commitAttributeDraft();
         void saveCurrentDocumentAs();
         return;
       }
 
       if (action === 'close-tab') {
+        commitAttributeDraft();
         void closeCurrentTab();
         return;
       }

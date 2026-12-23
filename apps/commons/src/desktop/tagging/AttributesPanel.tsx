@@ -18,7 +18,15 @@ import {
 import { leafwriterAtom } from '@src/jotai';
 import { useActions, useAppState } from '@src/overmind';
 import { useAtomValue } from 'jotai';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { isCjkDatesEnabled } from '../../../../../packages/cwrc-leafwriter/src/plugins/registry';
 import { isEastAsianCalendarLanguageCode } from '../../../../../packages/cwrc-leafwriter/src/utilities/languageCodes';
@@ -49,6 +57,9 @@ import {
   readTagAttributes,
   removeAttributeFromTag,
 } from './attributeCommand';
+import { AttributeDropdown } from './AttributeDropdown';
+import { COMMIT_ATTRIBUTE_DRAFT_EVENT } from './attributeDraft';
+import { isImeKeyboardEvent } from './ime';
 import {
   clearKeyFromExactMatches,
   countExactTagMatches,
@@ -125,6 +136,8 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
   const schemaAttributesRef = useRef(schemaAttributes);
   const valuesRef = useRef(values);
   const tagElementRef = useRef(tagElement);
+  /** A value typed but not yet written to the document: that waits for Enter or blur. */
+  const draftRef = useRef<{ element: Element; name: string } | null>(null);
 
   useEffect(() => {
     valuesRef.current = values;
@@ -152,6 +165,7 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
     syncGenerationRef.current += 1;
     lastSyncedElementRef.current = null;
     tagElementRef.current = null;
+    draftRef.current = null;
     valuesRef.current = {};
     schemaAttributesRef.current = [];
     setTagElement(null);
@@ -203,6 +217,14 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
     [loadMatchCounts],
   );
 
+  /** The element's attributes, with any uncommitted typing laid over them. */
+  const readWithDraft = useCallback((element: Element) => {
+    const attrs = readTagAttributes(element);
+    const draft = draftRef.current;
+    if (draft?.element !== element) return attrs;
+    return { ...attrs, [draft.name]: valuesRef.current[draft.name] ?? '' };
+  }, []);
+
   const syncFromEditor = useCallback(
     async (force = false) => {
       if (!visible || !isVisualEditorActive()) {
@@ -228,7 +250,7 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
       const editing = tagElementRef.current;
       if (isFocusInAttributesPanel() && editing?.isConnected && element !== editing) {
         if (force) {
-          const attrs = readTagAttributes(editing);
+          const attrs = readWithDraft(editing);
           if (!sameAttributeValues(valuesRef.current, attrs)) {
             valuesRef.current = attrs;
             setValues(attrs);
@@ -243,6 +265,7 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
       if (elementChanged) {
         setAddAttrName('');
         setAddAttrValue('');
+        draftRef.current = null;
       }
 
       const generation = ++syncGenerationRef.current;
@@ -251,7 +274,7 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
       setTagElement(element);
       setTagName(name);
 
-      const attrs = readTagAttributes(element);
+      const attrs = readWithDraft(element);
       if (elementChanged || !sameAttributeValues(valuesRef.current, attrs)) {
         valuesRef.current = attrs;
         setValues(attrs);
@@ -274,7 +297,7 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
         setSchemaAttributes([]);
       }
     },
-    [clearEditorSelection, loadMatchCounts, loadSchemaAttributes, visible],
+    [clearEditorSelection, loadMatchCounts, loadSchemaAttributes, readWithDraft, visible],
   );
 
   const scheduleEditorSync = useCallback(
@@ -326,7 +349,7 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
       setSchemaAttributes([]);
       scheduleEditorSync(true);
     };
-    const onWriterKeyup = (event: KeyboardEvent) => {
+    const onWriterKeyup = (event: globalThis.KeyboardEvent) => {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) {
         scheduleEditorSync();
       }
@@ -557,13 +580,73 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
     [notifyViaSnackbar, readonly],
   );
 
-  const handleFieldChange = (attrName: string, value: string) => {
+  const setFieldValue = (attrName: string, value: string) => {
     const nextValues = { ...valuesRef.current, [attrName]: value };
     valuesRef.current = nextValues;
     setValues(nextValues);
+    return nextValues;
+  };
 
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => commitValues(nextValues), 300);
+  /**
+   * Write the typed value to the document. A refused one (an ID already taken, say) is
+   * dropped, unless `keepRefused`: after Enter the field keeps it, to be corrected.
+   */
+  const commitDraft = useCallback(
+    (keepRefused = false) => {
+      const draft = draftRef.current;
+      if (!draft || readonly || !draft.element.isConnected) return;
+      const { element, name } = draft;
+      const current = readTagAttributes(element);
+      const typed = valuesRef.current[name] ?? '';
+
+      if (typed.trim() !== (current[name] ?? '')) {
+        const result = commitTagAttributes(element, { ...current, [name]: typed });
+        if (!result.applied) {
+          if (result.error) {
+            notifyViaSnackbar({ message: result.error, options: { variant: 'warning' } });
+          }
+          if (keepRefused) return;
+        }
+      }
+
+      draftRef.current = null;
+      const attrs = readTagAttributes(element);
+      valuesRef.current = attrs;
+      setValues(attrs);
+      if (name === 'key') refreshMatchCounts(element, attrs);
+    },
+    [notifyViaSnackbar, readonly, refreshMatchCounts],
+  );
+
+  useEffect(() => {
+    const commit = () => commitDraft();
+    window.addEventListener(COMMIT_ATTRIBUTE_DRAFT_EVENT, commit);
+    return () => window.removeEventListener(COMMIT_ATTRIBUTE_DRAFT_EVENT, commit);
+  }, [commitDraft]);
+
+  const handleTextChange = (attrName: string, value: string) => {
+    const element = tagElementRef.current;
+    if (!element) return;
+    draftRef.current = { element, name: attrName };
+    setFieldValue(attrName, value);
+  };
+
+  const handleTextKeyDown = (event: KeyboardEvent) => {
+    if (isImeKeyboardEvent(event)) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      commitDraft(true);
+      return;
+    }
+    // Save and Close Tab leave the focus where it is, so commit before they run.
+    if ((event.metaKey || event.ctrlKey) && ['s', 'w'].includes(event.key.toLowerCase())) {
+      commitDraft();
+    }
+  };
+
+  /** A choice picked from a list is complete, so it is written at once. */
+  const handleChoiceChange = (attrName: string, value: string) => {
+    commitValues(setFieldValue(attrName, value));
   };
 
   const handleRemoveAttribute = (attrName: string) => {
@@ -976,7 +1059,7 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
                     size="small"
                     sx={{ flex: 1, minWidth: 0 }}
                     value={attrValue}
-                    onChange={(event) => handleFieldChange(attr.name, event.target.value)}
+                    onChange={(event) => handleChoiceChange(attr.name, event.target.value)}
                   >
                     <MenuItem value="">
                       <em>(none)</em>
@@ -995,7 +1078,9 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
                     size="small"
                     sx={{ flex: 1, minWidth: 0 }}
                     value={attrValue}
-                    onChange={(event) => handleFieldChange(attr.name, event.target.value)}
+                    onBlur={() => commitDraft()}
+                    onChange={(event) => handleTextChange(attr.name, event.target.value)}
+                    onKeyDown={handleTextKeyDown}
                   />
                 )}
                 {!readonly ? (
@@ -1015,57 +1100,31 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
 
           {unsetSchemaAttrs.length > 0 ? (
             <Stack alignItems="center" direction="row" spacing={0.5}>
-              <TextField
-                select
+              <AttributeDropdown
                 disabled={readonly}
                 label="Select"
-                size="small"
-                value={addAttrName}
-                onChange={(event) => {
-                  setAddAttrName(event.target.value);
+                onChange={(name) => {
+                  setAddAttrName(name);
                   setAddAttrValue('');
                 }}
+                options={unsetSchemaAttrs.map((attr) => attr.name)}
                 sx={{
-                  width: 96,
+                  width: 120,
                   flexShrink: 0,
-                  '& .MuiInputBase-input': { py: 0.75, fontSize: 12 },
+                  '& .MuiInputBase-input': { fontSize: 12 },
                 }}
-              >
-                <MenuItem value="">
-                  <em>…</em>
-                </MenuItem>
-                {unsetSchemaAttrs.map((attr) => (
-                  <MenuItem key={attr.name} value={attr.name}>
-                    {attr.name}
-                  </MenuItem>
-                ))}
-              </TextField>
+                value={addAttrName}
+              />
               {addAttrSchema?.choices && addAttrSchema.choices.length > 0 ? (
-                <TextField
-                  select
+                <AttributeDropdown
                   disabled={readonly || !addAttrName}
-                  fullWidth
                   label="Value"
-                  size="small"
+                  onChange={setAddAttrValue}
+                  onSubmit={handleAddAttribute}
+                  options={addAttrSchema.choices}
                   sx={{ flex: 1, minWidth: 0 }}
                   value={addAttrValue}
-                  onChange={(event) => setAddAttrValue(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      handleAddAttribute();
-                    }
-                  }}
-                >
-                  <MenuItem value="">
-                    <em>(none)</em>
-                  </MenuItem>
-                  {addAttrSchema.choices.map((choice) => (
-                    <MenuItem key={choice} value={choice}>
-                      {choice}
-                    </MenuItem>
-                  ))}
-                </TextField>
+                />
               ) : (
                 <TextField
                   disabled={readonly || !addAttrName}
@@ -1076,7 +1135,7 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
                   value={addAttrValue}
                   onChange={(event) => setAddAttrValue(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
+                    if (event.key === 'Enter' && !isImeKeyboardEvent(event)) {
                       event.preventDefault();
                       handleAddAttribute();
                     }

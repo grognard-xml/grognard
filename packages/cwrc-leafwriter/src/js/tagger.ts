@@ -573,34 +573,36 @@ class Tagger {
     // nothing to undo to.
     this.writer.editor?.undoManager.add();
 
-    parent.normalize();
-    //@ts-expect-error
-    textNode.splitText(range.startOffset);
+    // Cut the tag once, at the caret: what follows it, tagged text included, moves into a copy.
+    // No normalize() first: merging adjacent text nodes would leave `range` pointing at a node
+    // no longer in the document. Cloning the element keeps every attribute, including the
+    // `_attributes` JSON, whose quotes a hand-built HTML string would break.
+    const tailRange = parent.ownerDocument.createRange();
+    tailRange.setStart(textNode, range.startOffset);
+    tailRange.setEnd(parent, parent.childNodes.length);
+    const tail = parent.cloneNode(false) as HTMLElement;
+    tail.appendChild(tailRange.extractContents());
+    parent.after(tail);
 
-    // Each text run becomes its own copy of the tag. Cloning the element keeps every attribute,
-    // including the `_attributes` JSON, whose quotes a hand-built HTML string would break.
-    let lastChild: Node | undefined;
-    const halves: Text[] = [];
-    for (const child of Array.from(parent.childNodes)) {
-      if (child.nodeType !== Node.TEXT_NODE) continue;
-      halves.push(child as Text);
-      const copy = parent.cloneNode(false) as HTMLElement;
-      parent.insertBefore(copy, child);
-      copy.appendChild(child);
-      lastChild = child;
-    }
-
-    for (const element of Array.from(parent.children)) {
-      element.setAttribute('id', this.writer.getUniqueId('dom_'));
-    }
-    $(parent).contents().unwrap();
+    parent.setAttribute('id', this.writer.getUniqueId('dom_'));
+    tail.setAttribute('id', this.writer.getUniqueId('dom_'));
 
     // A caret cannot sit in an empty inline element: the browser drops the selection and the
     // view jumps to the top. A split at an end leaves one half empty, so give it a placeholder.
-    for (const text of halves) if (text.data === '') text.data = '\uFEFF';
-    if (lastChild) {
-      const text = lastChild as Text;
+    for (const half of [parent, tail]) {
+      if (half.children.length === 0 && !half.textContent) half.textContent = '\uFEFF';
+    }
+
+    // The cut leaves an empty text node behind when it falls at the edge of one.
+    let first = tail.firstChild;
+    while (first && first.nodeType === Node.TEXT_NODE && !(first as Text).data) {
+      first = first.nextSibling;
+    }
+    if (first?.nodeType === Node.TEXT_NODE) {
+      const text = first as Text;
       this.writer.editor?.selection.setCursorLocation(text, text.data === '\uFEFF' ? 1 : 0);
+    } else {
+      this.writer.editor?.selection.setCursorLocation(tail, 0);
     }
 
     this.writer.editor?.undoManager.add();

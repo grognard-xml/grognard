@@ -64,4 +64,51 @@ describe('Tagger.splitTag', () => {
     const [location] = writer.editor.selection.setCursorLocation.mock.calls.at(-1);
     expect(location.data.length).toBeGreaterThan(0);
   });
+
+  const tag = (name: string, id: string, inner: string) =>
+    `<span _tag="${name}" id="${id}" _attributes="{}">${inner}</span>`;
+
+  it('splits only at the caret when the tag has tagged text inside it', () => {
+    const html = tag(
+      'seg',
+      'dom_s',
+      `ab${tag('name', 'dom_a', 'CD')}ef${tag('name', 'dom_b', 'GH')}ij`,
+    );
+    const { body, writer } = setup(html, 1);
+
+    writer.tagger.splitTag();
+
+    const segs = Array.from(body.querySelectorAll('[_tag="seg"]'));
+    expect(segs.map((el) => el.textContent)).toEqual(['a', 'bCDefGHij']);
+    // The inner tags stay inside the tag, with the ids entities and panels know them by.
+    expect(Array.from(segs[1]!.children).map((el) => el.id)).toEqual(['dom_a', 'dom_b']);
+  });
+
+  it('splits at the caret when the text is held in several adjacent text nodes', () => {
+    const { body, writer } = setup(tag('seg', 'dom_s', 'abc'), 0);
+    const seg = body.firstElementChild!;
+    seg.append('defgh');
+    const rng = writer.editor.selection.getRng();
+    rng.setStart(seg.lastChild!, 2);
+    rng.collapse(true);
+
+    writer.tagger.splitTag();
+
+    const segs = Array.from(body.querySelectorAll('[_tag="seg"]'));
+    expect(segs.map((el) => el.textContent)).toEqual(['abcde', 'fgh']);
+    const [location, offset] = writer.editor.selection.setCursorLocation.mock.calls.at(-1);
+    expect(location.textContent.slice(offset)).toBe('fgh');
+  });
+
+  it('puts the caret at the start of a second half that begins with a tag', () => {
+    const { body, writer } = setup(tag('seg', 'dom_s', `ab${tag('name', 'dom_a', 'CD')}`), 2);
+
+    writer.tagger.splitTag();
+
+    const segs = Array.from(body.querySelectorAll('[_tag="seg"]'));
+    expect(segs.map((el) => el.textContent)).toEqual(['ab', 'CD']);
+    const [location, offset] = writer.editor.selection.setCursorLocation.mock.calls.at(-1);
+    expect(location).toBe(segs[1]);
+    expect(offset).toBe(0);
+  });
 });
