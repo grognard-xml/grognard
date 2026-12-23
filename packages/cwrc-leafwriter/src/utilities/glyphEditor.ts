@@ -196,8 +196,9 @@ export const insertGlyph = async (
         type: 'glyph',
         url: options.svgUrl,
         mimeType: 'image/svg+xml',
-        width: String(options.svgWidth),
-        height: String(options.svgHeight),
+        // TEI's data.outputMeasurement requires a unit.
+        width: `${options.svgWidth}px`,
+        height: `${options.svgHeight}px`,
       },
       bookmark,
     });

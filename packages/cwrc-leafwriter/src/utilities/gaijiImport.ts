@@ -402,7 +402,7 @@ export const applyGaijiGlyphsToXml = (
 ): string => {
   const graphicFor = (spec: GlyphGraphicSpec) =>
     `<graphic type="glyph" url="${escapeXmlAttribute(spec.svgUrl)}" mimeType="image/svg+xml" ` +
-    `width="${spec.svgWidth}" height="${spec.svgHeight}"/>`;
+    `width="${spec.svgWidth}px" height="${spec.svgHeight}px"/>`;
 
   if (mode === 'charDecl') {
     let declared: string | null = xml;

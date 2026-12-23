@@ -107,8 +107,8 @@ describe('insertTranslationGlyphFromImageFile', () => {
     const graphic = root.querySelector(GLYPH_SELECTOR)!;
     expect(graphic).not.toBeNull();
     expect(graphic.getAttribute('mimeType')).toBe('image/svg+xml');
-    expect(graphic.getAttribute('width')).toBe('42');
-    expect(graphic.getAttribute('height')).toBe('49');
+    expect(graphic.getAttribute('width')).toBe('42px');
+    expect(graphic.getAttribute('height')).toBe('49px');
     expect(graphic.getAttribute('url')).toMatch(/^_glyphs\/.+\.svg$/);
     // split "before after" around the inserted glyph
     expect(root.textContent).toBe('before after');

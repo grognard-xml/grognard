@@ -94,7 +94,7 @@ describe('convertImportedGaiji', () => {
       xml: '<TEI><text><body><p>a0b</p></body></text></TEI>',
     });
     expect(result.xml).toMatch(
-      /<p>a<graphic type="glyph" url="_glyphs\/glyph-[0-9a-f]{16}\.svg" mimeType="image\/svg\+xml" width="20" height="30"\/>b<\/p>/,
+      /<p>a<graphic type="glyph" url="_glyphs\/glyph-[0-9a-f]{16}\.svg" mimeType="image\/svg\+xml" width="20px" height="30px"\/>b<\/p>/,
     );
     expect(result.xml).not.toContain('charDecl');
   });

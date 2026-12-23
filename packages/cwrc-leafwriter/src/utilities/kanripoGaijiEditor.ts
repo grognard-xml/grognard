@@ -1,7 +1,7 @@
 import $ from 'jquery';
 
 import type Writer from '../js/Writer';
-import { handleGraphics, refreshGraphicsInBody } from '../js/schema/mappings/utitlities';
+import { handleGraphics } from '../js/schema/mappings/utitlities';
 import { assetDirForDocument, joinPath, relativeAssetUrl } from './assetPaths';
 import { blobToUint8Array, getClipboardImageFile, pickImageFile } from './clipboardImage';
 
@@ -46,8 +46,6 @@ export const resolveKanripoGaijiContext = (
   return { gElement, graphicElement, gaijiId };
 };
 
-export const generatePastedGaijiId = (): string => `KR-paste-${Date.now().toString(36)}`;
-
 export const generatePastedGaijiFileName = (): string => `paste-${Date.now().toString(36)}.png`;
 
 export const saveGaijiImageBytes = async (
@@ -83,54 +81,6 @@ const refreshGraphicElement = (writer: Writer, graphicElement: Element) => {
   }
   handleGraphics($graphic, {
     documentFilePath: window.__leafWriterProject?.getActiveFilePath?.() ?? null,
-  });
-};
-
-export const insertKanripoGaiji = async (
-  writer: Writer,
-  options: { gaijiId: string; relativeUrl: string; heightEm?: string },
-): Promise<boolean> => {
-  const bookmark = writer.editor?.selection.getBookmark(1);
-  if (!bookmark) return false;
-
-  const height = options.heightEm ?? '1em';
-  const gTag = writer.tagger.addStructureTag({
-    action: writer.tagger.ADD,
-    tagName: 'g',
-    attributes: { type: 'kanripo', n: options.gaijiId },
-    bookmark,
-  });
-  if (!gTag?.id) return false;
-
-  writer.tagger.addStructureTag({
-    action: writer.tagger.INSIDE,
-    tagName: 'graphic',
-    attributes: { url: options.relativeUrl, height },
-    bookmark: { tagId: gTag.id },
-  });
-
-  const body = writer.editor?.getBody();
-  if (body) {
-    refreshGraphicsInBody(body, {
-      documentFilePath: window.__leafWriterProject?.getActiveFilePath?.() ?? null,
-    });
-    writer.tagger.processNewContent(body);
-  }
-  writer.event('contentChanged').publish();
-  return true;
-};
-
-export const handleKanripoGaijiImagePaste = async (
-  writer: Writer,
-  file: File,
-): Promise<boolean> => {
-  const bytes = await blobToUint8Array(file);
-  const relativeUrl = await saveGaijiImageBytes(bytes, generatePastedGaijiFileName());
-  if (!relativeUrl) return false;
-
-  return insertKanripoGaiji(writer, {
-    gaijiId: generatePastedGaijiId(),
-    relativeUrl,
   });
 };
 

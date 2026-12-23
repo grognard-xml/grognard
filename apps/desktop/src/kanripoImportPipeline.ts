@@ -34,6 +34,7 @@ import {
   setPluginPythonInvoker,
 } from '../../../packages/cwrc-leafwriter/src/aiPunctuation/pluginBridge';
 import { runAiPunctuate } from '../../../packages/cwrc-leafwriter/src/aiPunctuation/runAiPunctuate';
+import { nodeGlyphAssetApi } from './nodeGlyphAssetApi';
 import { costOfUsage, isQuotaOrAuthError, withUsageMeter } from './importJobLlm';
 import { invokePluginPython } from './pluginPythonBridge';
 
@@ -327,27 +328,26 @@ export async function processKanripoJuan(params: {
   const outputPath = uniqueKanripoXmlPath(options.destDir, converted.meta.stem || stem, usedPaths);
   await fs.mkdir(path.dirname(outputPath), { recursive: true });
 
+  let unconvertedGaiji = 0;
   const catalogId = options.projectConfig.schema?.catalogId;
   const gaijiMode = gaijiModeForCatalog(catalogId);
   if (gaijiMode && converted.meta.gaiji_ids?.length) {
     onStatus?.(`Vectorising gaiji in ${stem}…`);
     try {
       const glyphs = await convertKanripoGaiji({
-        api: {
-          ensureDirectory: async (dir: string) => {
-            await fs.mkdir(dir, { recursive: true });
-          },
-          writeBinaryFile: async (filePath: string, bytes: Uint8Array) => {
-            await fs.writeFile(filePath, Buffer.from(bytes));
-          },
-        },
+        api: nodeGlyphAssetApi,
         readBytes: async (filePath: string) => new Uint8Array(await fs.readFile(filePath)),
         gaijiDir: path.join(options.destDir, '_gaiji'),
         mode: gaijiMode,
         outputPath,
         xml,
       });
-      if (xmlLooksWellFormed(glyphs.xml)) xml = glyphs.xml;
+      if (xmlLooksWellFormed(glyphs.xml)) {
+        xml = glyphs.xml;
+        unconvertedGaiji = glyphs.failed;
+      } else {
+        unconvertedGaiji = converted.meta.gaiji_ids.length;
+      }
     } catch (gaijiError) {
       if (isDiskFullError(gaijiError)) {
         throw new ImportJobBlockedError(
@@ -356,6 +356,7 @@ export async function processKanripoJuan(params: {
         );
       }
       // Keep PNG form if vectorisation fails.
+      unconvertedGaiji = converted.meta.gaiji_ids.length;
     }
   }
 
@@ -377,6 +378,13 @@ export async function processKanripoJuan(params: {
       ? warnings.find((w) => w.severity === 'warning')?.message
       : undefined;
 
+  const attentionReason =
+    attentionFromCoverage ??
+    attentionFromWarnings ??
+    (unconvertedGaiji
+      ? `${unconvertedGaiji} image character(s) could not be converted (not valid TEI)`
+      : undefined);
+
   return {
     stem: converted.meta.stem || stem,
     outputPath,
@@ -384,8 +392,8 @@ export async function processKanripoJuan(params: {
     warnings,
     cost,
     tokens: usage ? { input: usage.inputTokens, output: usage.outputTokens } : undefined,
-    needsAttention: Boolean(attentionFromCoverage || attentionFromWarnings),
-    attentionReason: attentionFromCoverage ?? attentionFromWarnings,
+    needsAttention: Boolean(attentionReason),
+    attentionReason,
     matchedChapterIds,
   };
 }

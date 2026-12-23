@@ -1412,3 +1412,8 @@ The last step of an import (and `finalize_body` run over a file already in the p
 - After **Split Tag** the caret stays in the second half, so attributes edited next go to that half. Releasing the keys used to move it back into the first.
 - In the Attributes panel, the attribute-name list (and fixed value lists) for a new attribute can be typed into as soon as you Tab to it. Tab or Enter takes the highlighted match.
 - A value typed in the Attributes panel is now written when you press Enter or leave the field, not while you type, so it can pass through an ID that is already taken. A refused value stays in the field after Enter so you can correct it.
+
+### Image characters and TEI validity
+
+- Characters that exist only as images now come out of a Kanripo import as `<g ref>` with a `<charDecl>` declaration, which standard TEI accepts. The background import had been leaving them as `<graphic>` inside `<g>`, which it does not. An import now flags any it cannot convert.
+- Image characters inserted in TEI Lite documents and translations now give their width and height in `px`, as TEI requires.

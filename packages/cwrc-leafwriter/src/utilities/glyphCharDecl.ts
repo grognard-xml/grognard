@@ -18,8 +18,23 @@ export interface GlyphGraphicEntry {
   height: number;
 }
 
+interface DomImpl {
+  DOMParser: typeof DOMParser;
+  XMLSerializer: typeof XMLSerializer;
+}
+
+let domImpl: DomImpl | null = null;
+
+/** For Electron's main process, which has no DOM: the Kanripo import writes `<charDecl>` there. */
+export const setGlyphDomImpl = (impl: DomImpl): void => {
+  domImpl = impl;
+};
+
+// childNodes rather than `.children`, which @xmldom/xmldom does not implement.
 const childrenNamed = (parent: Element, localName: string): Element[] =>
-  Array.from(parent.children).filter((child) => child.localName === localName);
+  Array.from(parent.childNodes).filter(
+    (node): node is Element => node.nodeType === 1 && (node as Element).localName === localName,
+  );
 
 const firstChildNamed = (parent: Element, localName: string): Element | null =>
   childrenNamed(parent, localName)[0] ?? null;
@@ -72,8 +87,9 @@ const getOrCreateCharDecl = (doc: Document): Element | null => {
  * `<graphic subtype="glyph">` in the running text instead).
  */
 export const ensureGlyphCharDeclEntry = (xml: string, spec: GlyphGraphicSpec): string | null => {
-  const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  if (doc.querySelector('parsererror')) return null;
+  const Parser = domImpl?.DOMParser ?? DOMParser;
+  const doc = new Parser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length > 0) return null;
 
   const ns = doc.documentElement.namespaceURI;
   const charDecl = getOrCreateCharDecl(doc);
@@ -111,7 +127,8 @@ export const ensureGlyphCharDeclEntry = (xml: string, spec: GlyphGraphicSpec): s
 
   charDecl.appendChild(glyph);
 
-  return new XMLSerializer().serializeToString(doc);
+  const Serializer = domImpl?.XMLSerializer ?? XMLSerializer;
+  return new Serializer().serializeToString(doc);
 };
 
 /**

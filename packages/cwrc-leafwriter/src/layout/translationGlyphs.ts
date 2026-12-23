@@ -76,8 +76,9 @@ const buildGlyphElement = (svgUrl: string, width: number, height: number): Eleme
   graphic.setAttribute('type', 'glyph');
   graphic.setAttribute('url', svgUrl);
   graphic.setAttribute('mimeType', 'image/svg+xml');
-  graphic.setAttribute('width', String(width));
-  graphic.setAttribute('height', String(height));
+  // TEI's data.outputMeasurement requires a unit.
+  graphic.setAttribute('width', `${width}px`);
+  graphic.setAttribute('height', `${height}px`);
   return graphic;
 };
 
