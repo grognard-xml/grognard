@@ -1417,3 +1417,7 @@ The last step of an import (and `finalize_body` run over a file already in the p
 
 - Characters that exist only as images now come out of a Kanripo import as `<g ref>` with a `<charDecl>` declaration, which standard TEI accepts. The background import had been leaving them as `<graphic>` inside `<g>`, which it does not. An import now flags any it cannot convert.
 - Image characters inserted in TEI Lite documents and translations now give their width and height in `px`, as TEI requires.
+
+### Find across tags
+
+- In the Visual editor, **Find** now searches the text as it reads, so 祈䎶用魚 is found even when one of those characters is tagged. A note in the middle of a phrase is skipped over, and notes are searched on their own. Replace still leaves matches that cross tags alone; Source mode searches the XML as before.
