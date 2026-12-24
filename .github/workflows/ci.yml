@@ -3,6 +3,8 @@ run-name: CI for grognard-xml/grognard
 
 on:
   push:
+    # Branches only: a release tag is built by release.yml.
+    branches: ['**']
   pull_request:
   workflow_dispatch:
     inputs:
