@@ -1438,4 +1438,4 @@ The last step of an import (and `finalize_body` run over a file already in the p
 
 ### Clicking at the end of a tag
 
-- A click just after a tag now puts the cursor outside it, as a click just before one already did. Press **←** to step back inside.
+- A click just after a tag now puts the cursor outside it, as a click just before one already did. A click on a tag’s first or last character stays inside.

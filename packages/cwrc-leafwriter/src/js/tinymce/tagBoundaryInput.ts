@@ -550,3 +550,37 @@ export const tagEndingAt = (
     outer = parent;
   }
 };
+
+/**
+ * Whether a point (a click, in viewport coordinates) is on the first (`before`) or last
+ * (`after`) character of `tag`, rather than beyond it. The caret can land at the same place
+ * either way. Vertically, half a line of slack covers the space above and below the glyph.
+ */
+export const isOnEdgeCharacter = (
+  tag: Element,
+  side: BoundarySide,
+  x: number,
+  y: number,
+): boolean => {
+  const text = tagEdgeText(tag, side);
+  if (!text) return false;
+  const characters = Array.from(text.data);
+  if (side === 'after') characters.reverse();
+  // Offsets are UTF-16: a character outside the BMP is two units, never measure half of it.
+  let skipped = 0;
+  const edge = characters.find((character) => {
+    if (!isInvisibleMark(character)) return true;
+    skipped += 1;
+    return false;
+  });
+  if (!edge) return false;
+
+  const start = side === 'before' ? skipped : text.length - skipped - edge.length;
+  const range = text.ownerDocument.createRange();
+  range.setStart(text, start);
+  range.setEnd(text, start + edge.length);
+  return Array.from(range.getClientRects()).some((rect) => {
+    const slack = rect.height / 2;
+    return x >= rect.left && x < rect.right && y >= rect.top - slack && y <= rect.bottom + slack;
+  });
+};

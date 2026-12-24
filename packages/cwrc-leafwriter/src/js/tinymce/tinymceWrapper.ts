@@ -67,6 +67,7 @@ import {
   ensureEntryText,
   ensureOutsideText,
   insideStartText,
+  isOnEdgeCharacter,
   insertAt,
   isAttached,
   isFirstTextInParent,
@@ -2271,8 +2272,32 @@ export const tinymceWrapperInit = function ({
   // === End tag boundary visualization ===
 
   /**
-   * A click that lands at the end of an inline tag means "after it", as a click before a tag
-   * means before it. The arrow keys still step back inside.
+   * A click on the first character of an inline tag, before its middle, keeps the caret inside
+   * the tag. Returns whether it did. A click before the character is left outside.
+   */
+  const stayAtTagStartOnClick = (event: MouseEvent): boolean => {
+    const editor = writer.editor;
+    if (!editor || writer.isReadOnly === true) return false;
+    if (event.button !== 0 || event.shiftKey) return false;
+    const range = editor.selection.getRng();
+    if (!range.collapsed) return false;
+    let tag = event.target as Element | null;
+    while (tag && !isInlineEdgeTag(tag)) tag = tag.parentElement;
+    if (!tag || !isOnEdgeCharacter(tag, 'before', event.clientX, event.clientY)) return false;
+
+    const node = tagEdgeText(tag, 'before')!;
+    const offset = node.data.length - node.data.replace(/^[\uFEFF\u200B]+/, '').length;
+    // Past the middle of the character the caret is already after it.
+    if (range.startContainer === node && range.startOffset > offset) return false;
+
+    commitBoundaryCaret({ node, offset }, node.parentElement ?? tag, true, false);
+    pendingBoundaryStep = null;
+    return true;
+  };
+
+  /**
+   * A click past the end of an inline tag means "after it", as a click before a tag means
+   * before it. A click on its last character stays inside.
    */
   const leaveTagEndOnClick = (event: MouseEvent) => {
     const editor = writer.editor;
@@ -2281,7 +2306,7 @@ export const tinymceWrapperInit = function ({
     const range = editor.selection.getRng();
     if (!range.collapsed) return;
     const tag = tagEndingAt(range.startContainer, range.startOffset, isInlineEdgeTag);
-    if (!tag) return;
+    if (!tag || isOnEdgeCharacter(tag, 'after', event.clientX, event.clientY)) return;
 
     const node = ensureOutsideText(tag, 'after', editor.getDoc());
     commitBoundaryCaret({ node, offset: 0 }, tag, false, true);
@@ -2301,7 +2326,7 @@ export const tinymceWrapperInit = function ({
       if (!onPin) pinnedOutsideAfter = null;
     }
     doHighlightCheck(event);
-    leaveTagEndOnClick(event);
+    if (!stayAtTagStartOnClick(event)) leaveTagEndOnClick(event);
     updateTagBoundaryState();
 
     writer.event('selectionChanged').publish();

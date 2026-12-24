@@ -15,6 +15,7 @@ import {
   type InsideStartSnapshot,
   type OutsideInsertSnapshot,
   tagEndingAt,
+  isOnEdgeCharacter,
 } from './tagBoundaryInput';
 
 const host = (html: string): HTMLElement => {
@@ -400,5 +401,32 @@ describe('tagEndingAt', () => {
     const el = setup('<span _tag="seg"><span _tag="term" id="inner">b</span>c</span>');
 
     expect(tagEndingAt(el('inner').firstChild!, 1, isInline)).toBe(el('inner'));
+  });
+});
+
+describe('isOnEdgeCharacter', () => {
+  it('tells a click on the first or last character from one beyond it', () => {
+    document.body.innerHTML = '<span id="seg">甲乙</span>';
+    const measured: [number, number][] = [];
+    const createRange = document.createRange.bind(document);
+    jest.spyOn(document, 'createRange').mockImplementation(() => {
+      const range = createRange();
+      range.getClientRects = () => {
+        measured.push([range.startOffset, range.endOffset]);
+        return [{ left: 20, right: 40, top: 0, bottom: 20, height: 20 }] as unknown as DOMRectList;
+      };
+      return range;
+    });
+    const tag = document.getElementById('seg')!;
+
+    expect(isOnEdgeCharacter(tag, 'after', 35, 10)).toBe(true);
+    expect(isOnEdgeCharacter(tag, 'after', 45, 10)).toBe(false);
+    expect(isOnEdgeCharacter(tag, 'after', 35, 50)).toBe(false);
+    expect(measured[0]).toEqual([1, 2]);
+
+    expect(isOnEdgeCharacter(tag, 'before', 35, 10)).toBe(true);
+    expect(isOnEdgeCharacter(tag, 'before', 15, 10)).toBe(false);
+    expect(measured[measured.length - 1]).toEqual([0, 1]);
+    jest.restoreAllMocks();
   });
 });
