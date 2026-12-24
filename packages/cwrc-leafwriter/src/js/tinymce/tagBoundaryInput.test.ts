@@ -14,6 +14,7 @@ import {
   tagEdgeText,
   type InsideStartSnapshot,
   type OutsideInsertSnapshot,
+  tagEndingAt,
 } from './tagBoundaryInput';
 
 const host = (html: string): HTMLElement => {
@@ -370,5 +371,34 @@ describe('caret beside the end of a tag', () => {
     expect(intoTag.enterTag).toBe(pair.querySelectorAll('span')[1]);
     expect(intoTag.caret.offset).toBe(0);
     expect(intoTag.caret.node.parentElement).toBe(intoTag.enterTag);
+  });
+});
+
+describe('tagEndingAt', () => {
+  const isInline = (el: Element) => el.hasAttribute('_tag') && el.tagName === 'SPAN';
+  const setup = (html: string) => {
+    document.body.innerHTML = `<p _tag="p">${html}</p>`;
+    return (id: string) => document.getElementById(id)!;
+  };
+
+  it('finds the tag a caret is at the end of, and nothing elsewhere in it', () => {
+    const el = setup('a<span _tag="seg" id="seg">bc</span>d');
+    const text = el('seg').firstChild!;
+
+    expect(tagEndingAt(text, 2, isInline)).toBe(el('seg'));
+    expect(tagEndingAt(text, 1, isInline)).toBeNull();
+    expect(tagEndingAt(text, 0, isInline)).toBeNull();
+  });
+
+  it('takes the outermost of the tags that end together', () => {
+    const el = setup('<span _tag="seg" id="outer">a<span _tag="term" id="inner">b</span></span>c');
+
+    expect(tagEndingAt(el('inner').firstChild!, 1, isInline)).toBe(el('outer'));
+  });
+
+  it('stays with the inner tag when the outer one goes on', () => {
+    const el = setup('<span _tag="seg"><span _tag="term" id="inner">b</span>c</span>');
+
+    expect(tagEndingAt(el('inner').firstChild!, 1, isInline)).toBe(el('inner'));
   });
 });

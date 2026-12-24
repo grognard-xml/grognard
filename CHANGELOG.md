@@ -1435,3 +1435,7 @@ The last step of an import (and `finalize_body` run over a file already in the p
 
 - With a whole tag selected, as after clicking it in the location bar, **Ctrl+Option+←/→** (Alt+Shift+←/→ on Windows and Linux) now moves its closing edge. Add Shift (Ctrl on Windows and Linux) to move the opening edge.
 - **Ctrl+Option+↓** (Alt+Shift+↓) selects the containing tag, such as the `<p>` around a `<seg>`, and **↑** goes back in.
+
+### Clicking at the end of a tag
+
+- A click just after a tag now puts the cursor outside it, as a click just before one already did. Press **←** to step back inside.

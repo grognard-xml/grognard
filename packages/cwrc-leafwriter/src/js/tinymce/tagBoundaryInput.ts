@@ -527,3 +527,26 @@ export const ensureEndCaret = (tag: Element, doc: Document): TextCaret => {
   tag.appendChild(text);
   return { node: text, offset: 0 };
 };
+
+/**
+ * The inline tag a caret is at the very end of, or null. Where several tags end at the same
+ * place, the outermost, so that "outside" is outside all of them.
+ */
+export const tagEndingAt = (
+  container: Node,
+  offset: number,
+  isInlineEdge: (el: Element) => boolean,
+): Element | null => {
+  let tag: Node | null = container.nodeType === Node.TEXT_NODE ? container.parentNode : container;
+  while (tag && !(tag.nodeType === Node.ELEMENT_NODE && isInlineEdge(tag as Element))) {
+    tag = tag.parentNode;
+  }
+  if (!tag || !caretAtEndOfTag(tag as Element, container, offset)) return null;
+
+  let outer = tag as Element;
+  for (;;) {
+    const parent: Element | null = outer.parentElement;
+    if (!parent || !isInlineEdge(parent) || nextSignificant(outer.nextSibling)) return outer;
+    outer = parent;
+  }
+};

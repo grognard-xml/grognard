@@ -78,6 +78,7 @@ import {
   tagEdgeText,
   type BoundaryInsertSnapshot,
   type TextCaret,
+  tagEndingAt,
 } from './tagBoundaryInput';
 import { enclosingTag, firstChildTag, selectedTag, tagTreeStep } from './tagTree';
 import { attachTagBoundaryDrag } from './tagBoundaryDrag';
@@ -2269,6 +2270,25 @@ export const tinymceWrapperInit = function ({
 
   // === End tag boundary visualization ===
 
+  /**
+   * A click that lands at the end of an inline tag means "after it", as a click before a tag
+   * means before it. The arrow keys still step back inside.
+   */
+  const leaveTagEndOnClick = (event: MouseEvent) => {
+    const editor = writer.editor;
+    if (!editor || writer.isReadOnly === true) return;
+    if (event.button !== 0 || event.shiftKey) return;
+    const range = editor.selection.getRng();
+    if (!range.collapsed) return;
+    const tag = tagEndingAt(range.startContainer, range.startOffset, isInlineEdgeTag);
+    if (!tag) return;
+
+    const node = ensureOutsideText(tag, 'after', editor.getDoc());
+    commitBoundaryCaret({ node, offset: 0 }, tag, false, true);
+    // There is no key release to finish a click, and the next one belongs to typing.
+    pendingBoundaryStep = null;
+  };
+
   const onMouseUpHandler = (event: MouseEvent) => {
     if (!writer.editor) return;
     // A click chooses its own caret. Stop holding the "just after the tag" position.
@@ -2281,6 +2301,7 @@ export const tinymceWrapperInit = function ({
       if (!onPin) pinnedOutsideAfter = null;
     }
     doHighlightCheck(event);
+    leaveTagEndOnClick(event);
     updateTagBoundaryState();
 
     writer.event('selectionChanged').publish();
