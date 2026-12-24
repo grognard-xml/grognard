@@ -21,12 +21,8 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import {
-  boxesEqual,
-  defaultBoxesFor,
-  type IdsOperator,
-  type KageBox,
-} from '../../utilities/kageCompose';
+import { boxesEqual, type KageBox } from '../../utilities/kageCompose';
+import type { LayoutLevel } from '../../utilities/projectGlyphStore';
 
 const CANVAS = 200;
 const MIN_SIZE = 12;
@@ -55,40 +51,95 @@ const boxHeight = (box: KageBox) => box.bottom - box.top;
 
 export interface LayoutAdjustDialogProps {
   open: boolean;
-  operator: IdsOperator;
-  /** Short labels for the component list (Left, Right, …). */
-  partLabels: string[];
-  /** Boxes currently applied (or defaults). */
-  initialBoxes: KageBox[];
-  /** Live SVG for the current draft boxes. */
-  renderPreview: (boxes: KageBox[]) => string;
+  /** The outer layout and every nested one, with the boxes currently applied. */
+  levels: LayoutLevel[];
+  /** Short labels for each level's parts (Left, Right, …). */
+  partLabels: (level: LayoutLevel) => string[];
+  /** Live SVG for the draft boxes, one array per level. */
+  renderPreview: (boxes: KageBox[][]) => string;
   onCancel: () => void;
-  /** `null` means “use operator defaults again”. */
-  onApply: (boxes: KageBox[] | null) => void;
+  onApply: (boxes: KageBox[][]) => void;
 }
 
+/** One adjustable box: part `part` of level `level`. */
+interface Item {
+  level: number;
+  part: number;
+  path: number[];
+  label: string;
+}
+
+const WHOLE: KageBox = { left: 0, top: 0, right: CANVAS, bottom: CANVAS };
+
+/** A box given in `frame`'s own 0–200 square, placed in the square `frame` is measured in. */
+const placeIn = (frame: KageBox, box: KageBox): KageBox => {
+  const kx = boxWidth(frame) / CANVAS;
+  const ky = boxHeight(frame) / CANVAS;
+  return {
+    left: frame.left + box.left * kx,
+    top: frame.top + box.top * ky,
+    right: frame.left + box.right * kx,
+    bottom: frame.top + box.bottom * ky,
+  };
+};
+
+const startsWith = (path: number[], prefix: number[]) =>
+  prefix.every((step, i) => path[i] === step);
+
+const copy = (levels: KageBox[][]) => levels.map((boxes) => boxes.map((b) => ({ ...b })));
+
 /**
- * Drag / resize top-level component boxes (KAGE 0–200), matching marinaMoji’s
- * Adjust layout dialog at a practical depth: move, edge handles, snap, nudge
- * fields, centre, reset. Nested slots are not adjusted separately — only the
- * root operator’s boxes.
+ * Drag / resize component boxes (KAGE 0–200), matching marinaMoji’s Adjust layout dialog
+ * at a practical depth: move, edge handles, snap, nudge fields, centre, reset. Every level
+ * of a nested composition can be adjusted; a nested box is edited within the box that
+ * encloses it, so it moves and scales with that box.
  */
 export const LayoutAdjustDialog = ({
   open,
-  operator,
+  levels,
   partLabels,
-  initialBoxes,
   renderPreview,
   onCancel,
   onApply,
 }: LayoutAdjustDialogProps) => {
-  const defaults = useMemo(() => defaultBoxesFor(operator), [operator]);
-  const [boxes, setBoxes] = useState<KageBox[]>(() => initialBoxes.map((b) => ({ ...b })));
+  const defaults = useMemo(() => levels.map((level) => level.defaults), [levels]);
+  const [draft, setDraft] = useState<KageBox[][]>(() => copy(levels.map((l) => l.boxes)));
   const [selected, setSelected] = useState(0);
   const [snapping, setSnapping] = useState(true);
+
+  /** Parts in reading order, a nested layout's parts right after the part that holds them. */
+  const items = useMemo(() => {
+    const list = (path: number[], prefix: string): Item[] => {
+      const level = levels.findIndex((l) => l.path.join() === path.join());
+      if (level < 0) return [];
+      const names = partLabels(levels[level]!);
+      return levels[level]!.boxes.flatMap((_, part) => {
+        const label = `${prefix}${names[part] ?? `Part ${part + 1}`}`;
+        const partPath = [...path, part];
+        return [{ level, part, path: partPath, label }, ...list(partPath, `${label} · `)];
+      });
+    };
+    return list([], '');
+  }, [levels, partLabels]);
+
+  /** The square a level's boxes are measured in, in root coordinates. */
+  const frameOf = useCallback(
+    (boxes: KageBox[][], level: number): KageBox => {
+      const path = levels[level]?.path ?? [];
+      let frame = WHOLE;
+      for (let depth = 0; depth < path.length; depth += 1) {
+        const parent = levels.findIndex((l) => l.path.join() === path.slice(0, depth).join());
+        frame = placeIn(frame, boxes[parent]![path[depth]!]!);
+      }
+      return frame;
+    },
+    [levels],
+  );
+
   const svgHostRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
     index: number;
+    frame: KageBox;
     mask: EdgeMask;
     origin: KageBox;
     startRoot: { x: number; y: number };
@@ -96,11 +147,29 @@ export const LayoutAdjustDialog = ({
 
   useEffect(() => {
     if (!open) return;
-    setBoxes(initialBoxes.map((b) => ({ ...b })));
+    setDraft(copy(levels.map((l) => l.boxes)));
     setSelected(0);
-  }, [open, initialBoxes]);
+  }, [open, levels]);
 
-  const svg = useMemo(() => renderPreview(boxes), [boxes, renderPreview]);
+  // The levels can change a render before the draft catches up.
+  const fits =
+    draft.length === levels.length && draft.every((b, i) => b.length === levels[i]!.boxes.length);
+  const current = fits ? draft : levels.map((l) => l.boxes);
+  const svg = useMemo(() => renderPreview(current), [current, renderPreview]);
+
+  const localBox = (index: number): KageBox => current[items[index]!.level]![items[index]!.part]!;
+  const defaultBox = (index: number): KageBox =>
+    defaults[items[index]!.level]![items[index]!.part]!;
+  const rootBox = (index: number): KageBox =>
+    placeIn(frameOf(current, items[index]!.level), localBox(index));
+  const setBox = (index: number, next: KageBox) => {
+    const { level, part } = items[index]!;
+    setDraft((prev) =>
+      prev.map((boxes, i) =>
+        i === level ? boxes.map((b, j) => (j === part ? { ...next } : b)) : boxes,
+      ),
+    );
+  };
 
   const squareMetrics = useCallback(() => {
     const el = svgHostRef.current;
@@ -134,24 +203,14 @@ export const LayoutAdjustDialog = ({
     [squareMetrics],
   );
 
-  const updateSelected = (next: KageBox) => {
-    setBoxes((prev) => prev.map((b, i) => (i === selected ? clampBox(next) : b)));
-  };
+  const updateSelected = (next: KageBox) => setBox(selected, clampBox(next));
 
   const snapBox = (rect: KageBox, mask: EdgeMask, forIndex: number): KageBox => {
     if (!snapping) return rect;
-    const guidesX = [
-      0,
-      100,
-      200,
-      ...boxes.flatMap((b, i) => (i === forIndex ? [] : [b.left, b.right])),
-    ];
-    const guidesY = [
-      0,
-      100,
-      200,
-      ...boxes.flatMap((b, i) => (i === forIndex ? [] : [b.top, b.bottom])),
-    ];
+    const { level, part } = items[forIndex]!;
+    const siblings = current[level]!.filter((_, i) => i !== part);
+    const guidesX = [0, 100, 200, ...siblings.flatMap((b) => [b.left, b.right])];
+    const guidesY = [0, 100, 200, ...siblings.flatMap((b) => [b.top, b.bottom])];
     const near = (value: number, guides: number[]) => {
       let best = value;
       let bestDist = SNAP_RADIUS + 1;
@@ -179,8 +238,8 @@ export const LayoutAdjustDialog = ({
   };
 
   const handleAt = (px: number, py: number): EdgeMask => {
-    if (selected < 0 || selected >= boxes.length) return 0;
-    const r = rootToPixels(boxes[selected]!);
+    if (selected < 0 || selected >= items.length) return 0;
+    const r = rootToPixels(rootBox(selected));
     const slack = HANDLE + 2;
     const nearLeft = Math.abs(px - r.x) <= slack;
     const nearRight = Math.abs(px - (r.x + r.w)) <= slack;
@@ -199,16 +258,26 @@ export const LayoutAdjustDialog = ({
   const boxAt = (px: number, py: number): number => {
     let best = -1;
     let bestArea = Infinity;
-    boxes.forEach((box, i) => {
-      const r = rootToPixels(box);
-      if (px < r.x || px > r.x + r.w || py < r.y || py > r.y + r.h) return;
+    const contains = (i: number) => {
+      const r = rootToPixels(rootBox(i));
+      return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+    };
+    items.forEach((_, i) => {
+      const r = rootToPixels(rootBox(i));
+      if (!contains(i)) return;
       const area = r.w * r.h;
       if (area < bestArea) {
         bestArea = area;
         best = i;
       }
     });
-    return best;
+    // A selected box that holds others stays selected, so it can be dragged by its middle.
+    const holds =
+      best >= 0 &&
+      selected < items.length &&
+      contains(selected) &&
+      startsWith(items[best]!.path, items[selected]!.path);
+    return holds ? selected : best;
   };
 
   const onPointerDown = (event: ReactPointerEvent) => {
@@ -225,9 +294,10 @@ export const LayoutAdjustDialog = ({
       setSelected(index);
       mask = EDGE.move;
     }
-    const origin = { ...boxes[index]! };
+    const origin = { ...localBox(index) };
+    const frame = frameOf(current, items[index]!.level);
     const startRoot = pixelsToRoot(px, py);
-    dragRef.current = { index, mask, origin, startRoot };
+    dragRef.current = { index, frame, mask, origin, startRoot };
     host.setPointerCapture(event.pointerId);
     event.preventDefault();
   };
@@ -240,8 +310,9 @@ export const LayoutAdjustDialog = ({
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
     const cur = pixelsToRoot(px, py);
-    const dx = cur.x - drag.startRoot.x;
-    const dy = cur.y - drag.startRoot.y;
+    // The pointer moves in root coordinates; the box is edited in its level's own square.
+    const dx = ((cur.x - drag.startRoot.x) * CANVAS) / boxWidth(drag.frame);
+    const dy = ((cur.y - drag.startRoot.y) * CANVAS) / boxHeight(drag.frame);
     let next = { ...drag.origin };
     const { mask, origin, index } = drag;
     if (mask & EDGE.move) {
@@ -258,7 +329,7 @@ export const LayoutAdjustDialog = ({
       if (mask & EDGE.bottom) next.bottom = origin.bottom + dy;
     }
     next = snapBox(clampBox(next), mask, index);
-    setBoxes((prev) => prev.map((b, i) => (i === index ? next : b)));
+    setBox(index, next);
   };
 
   const onPointerUp = (event: ReactPointerEvent) => {
@@ -267,8 +338,10 @@ export const LayoutAdjustDialog = ({
     svgHostRef.current?.releasePointerCapture(event.pointerId);
   };
 
-  const selectedBox = boxes[selected] ?? defaults[0]!;
-  const isAdjusted = (i: number) => !boxesEqual([boxes[i]!], [defaults[i]!]);
+  const selectedIndex = selected < items.length ? selected : 0;
+  const selectedBox = localBox(selectedIndex);
+  const isAdjusted = (i: number) => !boxesEqual([localBox(i)], [defaultBox(i)]);
+  const resetSelected = () => setBox(selectedIndex, defaultBox(selectedIndex));
 
   const applyNumeric = (field: 'left' | 'top' | 'width' | 'height', value: number) => {
     const next = { ...selectedBox };
@@ -289,7 +362,7 @@ export const LayoutAdjustDialog = ({
   };
 
   const handleApply = () => {
-    onApply(boxesEqual(boxes, defaults) ? null : boxes.map((b) => ({ ...b })));
+    onApply(copy(current));
   };
 
   return (
@@ -344,10 +417,10 @@ export const LayoutAdjustDialog = ({
                 });
               } else if (event.key === 'Tab') {
                 event.preventDefault();
-                setSelected((s) => (s + 1) % boxes.length);
+                setSelected((s) => (s + 1) % items.length);
               } else if (event.key === 'Delete' || event.key === 'Backspace') {
                 event.preventDefault();
-                setBoxes((prev) => prev.map((b, i) => (i === selected ? { ...defaults[i]! } : b)));
+                resetSelected();
               }
             }}
             sx={{
@@ -375,12 +448,12 @@ export const LayoutAdjustDialog = ({
               }}
               dangerouslySetInnerHTML={{ __html: svg }}
             />
-            {boxes.map((box, i) => {
-              const r = rootToPixels(box);
+            {items.map((item, i) => {
+              const r = rootToPixels(rootBox(i));
               const active = i === selected;
               return (
                 <Box
-                  key={i}
+                  key={item.path.join()}
                   sx={{
                     position: 'absolute',
                     left: r.x,
@@ -398,10 +471,10 @@ export const LayoutAdjustDialog = ({
                 />
               );
             })}
-            {selected >= 0 && boxes[selected] && (
+            {items[selected] && (
               <>
                 {(() => {
-                  const r = rootToPixels(boxes[selected]!);
+                  const r = rootToPixels(rootBox(selected));
                   const points = [
                     [r.x, r.y],
                     [r.x + r.w / 2, r.y],
@@ -439,22 +512,30 @@ export const LayoutAdjustDialog = ({
               dense
               disablePadding
               sx={{
-                maxHeight: 120,
+                maxHeight: 180,
                 overflow: 'auto',
                 border: '1px solid',
                 borderColor: 'divider',
                 borderRadius: 1,
               }}
             >
-              {boxes.map((box, i) => (
-                <ListItemButton key={i} selected={i === selected} onClick={() => setSelected(i)}>
-                  <ListItemText
-                    primary={`${i + 1}  ${partLabels[i] ?? `Part ${i + 1}`}${isAdjusted(i) ? '  *' : ''}`}
-                    secondary={`${box.left},${box.top} → ${box.right},${box.bottom}`}
-                    primaryTypographyProps={{ fontFamily: 'serif' }}
-                  />
-                </ListItemButton>
-              ))}
+              {items.map((item, i) => {
+                const b = localBox(i);
+                return (
+                  <ListItemButton
+                    key={item.path.join()}
+                    selected={i === selected}
+                    onClick={() => setSelected(i)}
+                    sx={{ pl: 2 * item.path.length }}
+                  >
+                    <ListItemText
+                      primary={`${item.label}${isAdjusted(i) ? '  *' : ''}`}
+                      secondary={`${b.left},${b.top} → ${b.right},${b.bottom}`}
+                      primaryTypographyProps={{ fontFamily: 'serif' }}
+                    />
+                  </ListItemButton>
+                );
+              })}
             </List>
 
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
@@ -528,21 +609,17 @@ export const LayoutAdjustDialog = ({
             >
               Centre down
             </Button>
-            <Button
-              size="small"
-              onClick={() =>
-                setBoxes((prev) => prev.map((b, i) => (i === selected ? { ...defaults[i]! } : b)))
-              }
-            >
+            <Button size="small" onClick={resetSelected}>
               Reset component
             </Button>
-            <Button size="small" onClick={() => setBoxes(defaults.map((b) => ({ ...b })))}>
+            <Button size="small" onClick={() => setDraft(copy(defaults))}>
               Reset all
             </Button>
             <Typography variant="caption" color="text.secondary">
               Drag a box to move it; drag handles to resize. Arrow keys nudge by 1 (Shift by 10).
-              Tab picks the next component; Delete resets it. Adjusted layouts skip the Unicode
-              Insert shortcut — use Save and insert.
+              Tab picks the next component; Delete resets it. Values of a nested component are
+              relative to the box that holds it. Adjusted layouts skip the Unicode Insert shortcut —
+              use Save and insert.
             </Typography>
           </Box>
         </Box>

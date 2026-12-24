@@ -268,6 +268,21 @@ describe('ComposeCharacterDialog', () => {
   });
 
   describe('Phase 3: Adjust layout + project glyphs', () => {
+    it('adjusts a component inside a nested layout', () => {
+      renderWithOvermind(<ComposeCharacterDialog writer={makeFakeWriter()} />);
+      const ids = screen.getByLabelText('IDS');
+      fireEvent.focus(ids);
+      fireEvent.change(ids, { target: { value: '⿰氵⿱𡗗幸' } });
+      fireEvent.blur(ids);
+
+      fireEvent.click(screen.getByRole('button', { name: /Adjust layout/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^Right · Below/ }));
+      fireEvent.change(screen.getByLabelText('Top'), { target: { value: '100' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+      expect(screen.getByRole('button', { name: /Adjust layout… \*/, hidden: true })).toBeTruthy();
+    });
+
     it('enables Adjust layout once both components are filled', () => {
       renderWithOvermind(<ComposeCharacterDialog writer={makeFakeWriter()} />);
 

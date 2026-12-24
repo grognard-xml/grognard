@@ -1,4 +1,4 @@
-import { IDS_OPERATORS, partCountFor, type IdsOperator } from './kageCompose';
+import { IDS_OPERATORS, partCountFor, type IdsOperator, type KageBox } from './kageCompose';
 import { automaticFormFor } from './radicalForms';
 
 /**
@@ -27,7 +27,13 @@ export type ComposerSlot =
        * own. The IDS keeps the character (see `glyphVariants.ts`). */
       glyphVariant?: string;
     }
-  | { kind: 'nested'; operator: IdsOperator; parts: ComposerSlot[] };
+  | {
+      kind: 'nested';
+      operator: IdsOperator;
+      parts: ComposerSlot[];
+      /** Boxes set in Adjust layout, within this slot's own 0–200 square. */
+      boxes?: KageBox[];
+    };
 
 export const emptyLeafSlot = (): ComposerSlot => ({ kind: 'leaf', input: '' });
 
@@ -164,6 +170,8 @@ export const applyPaletteOperator = (
       ...target,
       operator: next,
       parts: resizePartsForOperator(next, target.parts),
+      // Adjusted boxes belong to the old shape.
+      boxes: next === target.operator ? target.boxes : undefined,
     }),
   };
 };

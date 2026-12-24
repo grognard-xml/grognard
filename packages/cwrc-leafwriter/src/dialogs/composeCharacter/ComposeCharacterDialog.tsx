@@ -43,7 +43,6 @@ import { findIdsDecompositions } from '../../utilities/idsUnicodeIndex';
 import {
   boxesEqual,
   canonicalUnicodeChar,
-  defaultBoxesFor,
   expandIdsAbbreviations,
   partCountFor,
   type IdsOperator,
@@ -64,7 +63,9 @@ import {
   getProjectRootPath,
   insertProjectGlyphAtCursor,
   loadProjectGlyphRegistryFromDisk,
+  layoutLevels,
   previewComposerTree,
+  type LayoutLevel,
   isSlotReady,
 } from '../../utilities/projectGlyphStore';
 import { ComponentsCatalogue } from './ComponentsCatalogue';
@@ -88,6 +89,8 @@ const GlyphThumbnail = ({ svg, size = 160 }: { svg: string; size?: number }) => 
     dangerouslySetInnerHTML={{ __html: svg }}
   />
 );
+
+const partLabelsFor = (level: LayoutLevel): string[] => PART_NAMES[level.operator] ?? [];
 
 const thumbCache = new Map<string, string>();
 /** Data URLs of glyphs drawn from their saved SVG (no KAGE data to render). */
@@ -325,12 +328,39 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
 
   const compositionIds = draftIds(operator, parts);
 
-  const renderAdjustPreview = useCallback(
-    (boxes: KageBox[]) => {
-      if (!parts.every((part) => isSlotReady(part, registry))) return '';
-      return previewComposerTree(operator, parts, registry, boxes).svg;
+  const levels = useMemo(
+    () => layoutLevels(operator, parts, registry, layoutBoxes),
+    [operator, parts, registry, layoutBoxes],
+  );
+
+  /** The draft of Adjust layout (one array of boxes per level) as the composer's state.
+   * A level left at its default stores nothing, so it follows later changes of component. */
+  const withLevelBoxes = useCallback(
+    (boxes: KageBox[][]) => {
+      let nextParts = parts;
+      let nextRoot: KageBox[] | null = null;
+      levels.forEach((level, i) => {
+        const adjusted = boxesEqual(boxes[i]!, level.defaults) ? undefined : boxes[i];
+        if (level.path.length === 0) {
+          nextRoot = adjusted ?? null;
+          return;
+        }
+        const slot = slotAt(nextParts, level.path);
+        if (slot?.kind !== 'nested') return;
+        nextParts = replaceSlotAt(nextParts, level.path, { ...slot, boxes: adjusted });
+      });
+      return { parts: nextParts, layoutBoxes: nextRoot as KageBox[] | null };
     },
-    [operator, parts, registry],
+    [levels, parts],
+  );
+
+  const renderAdjustPreview = useCallback(
+    (boxes: KageBox[][]) => {
+      if (!parts.every((part) => isSlotReady(part, registry))) return '';
+      const draft = withLevelBoxes(boxes);
+      return previewComposerTree(operator, draft.parts, registry, draft.layoutBoxes).svg;
+    },
+    [operator, parts, registry, withLevelBoxes],
   );
 
   const projectKageComponents = useMemo(() => projectGlyphKageComponentMap(registry), [registry]);
@@ -549,8 +579,7 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
   const canSave = Boolean(preview) && preview!.unresolvedComponents.length === 0 && !saving;
   const canInsertUnicode = Boolean(preview?.existingUnicodeChar) && !saving;
   const canAdjust = Boolean(preview) && preview!.unresolvedComponents.length === 0 && !saving;
-  const layoutIsAdjusted =
-    Boolean(layoutBoxes) && !boxesEqual(layoutBoxes!, defaultBoxesFor(operator));
+  const layoutIsAdjusted = levels.some((level) => !boxesEqual(level.boxes, level.defaults));
   const canInsertLookup =
     examineMode === 'lookup' &&
     Boolean(lookupChar) &&
@@ -1245,13 +1274,14 @@ export const ComposeCharacterDialog = ({ writer }: { writer: Writer }) => {
 
       <LayoutAdjustDialog
         open={adjustOpen}
-        operator={operator}
-        partLabels={PART_NAMES[operator] ?? []}
-        initialBoxes={layoutBoxes ?? defaultBoxesFor(operator)}
+        levels={levels}
+        partLabels={partLabelsFor}
         renderPreview={renderAdjustPreview}
         onCancel={() => setAdjustOpen(false)}
         onApply={(boxes) => {
-          setLayoutBoxes(boxes);
+          const next = withLevelBoxes(boxes);
+          setParts(next.parts);
+          setLayoutBoxes(next.layoutBoxes);
           setAdjustOpen(false);
         }}
       />

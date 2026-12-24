@@ -104,9 +104,42 @@ const FULL: KageBox = { left: 0, top: 0, right: 200, bottom: 200 };
  * spirit as ⿴/⿸/⿹/⿺ already did in Phase 1 - worth the same real-data
  * tuning pass later if visual feedback calls for it, same as ⿰/⿱ got.
  */
-/** Default boxes for an operator (copy — safe to mutate for Adjust layout). */
-export const defaultBoxesFor = (operator: IdsOperator): KageBox[] =>
-  boxesFor(operator).map((box) => ({ ...box }));
+interface ComponentLayout {
+  /** The component names to draw, which may differ from the ones asked for. */
+  names: string[];
+  boxes: KageBox[];
+}
+
+const box = (left: number, top: number, right: number, bottom: number): KageBox => ({
+  left,
+  top,
+  right,
+  bottom,
+});
+
+/**
+ * Components that the operator's even split draws badly, with the layout used instead.
+ * 氵 on the left takes GlyphWiki's left-hand drawing (u6c35-01) and the boxes of its own
+ * 涬. 𡗗 (the top of 泰 and 春) is a crown whose two long strokes reach down beside the
+ * part below, so the two boxes overlap far more than a plain above/below pair.
+ */
+const componentLayoutFor = (operator: IdsOperator, names: string[]): ComponentLayout | null => {
+  if (operator === '⿰' && (names[0] === 'u6c35' || names[0] === 'u6c35-01')) {
+    return {
+      names: ['u6c35-01', ...names.slice(1)],
+      boxes: [box(3, 0, 151, 197), box(55, 0, 198, 200)],
+    };
+  }
+  if (operator === '⿱' && names[0] === 'u215d7') {
+    return { names, boxes: [box(0, 0, 200, 166), box(24, 86, 176, 200)] };
+  }
+  return null;
+};
+
+/** Default boxes for an operator and, when given, the components going into it (copy — safe
+ * to mutate for Adjust layout). */
+export const defaultBoxesFor = (operator: IdsOperator, names: string[] = []): KageBox[] =>
+  (componentLayoutFor(operator, names)?.boxes ?? boxesFor(operator)).map((b) => ({ ...b }));
 
 const boxesFor = (operator: IdsOperator): KageBox[] => {
   switch (operator) {
@@ -180,9 +213,12 @@ export const composeKageData = (
   names: string[],
   layoutBoxes?: KageBox[] | null,
 ): string => {
+  const layout = componentLayoutFor(operator, names);
   const boxes =
-    layoutBoxes && layoutBoxes.length >= names.length ? layoutBoxes : boxesFor(operator);
-  return names
+    layoutBoxes && layoutBoxes.length >= names.length
+      ? layoutBoxes
+      : (layout?.boxes ?? boxesFor(operator));
+  return (layout?.names ?? names)
     .map((name, i) => componentRecord(boxes[i] ?? boxes[boxes.length - 1]!, name))
     .join('$');
 };

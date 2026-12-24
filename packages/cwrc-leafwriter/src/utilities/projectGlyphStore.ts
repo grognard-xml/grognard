@@ -198,6 +198,7 @@ const resolveSlotForPreview = (
   const kageData = composeKageData(
     slot.operator,
     parts.map((p) => p.name),
+    slot.boxes,
   );
   return {
     name,
@@ -207,6 +208,40 @@ const resolveSlotForPreview = (
       [name]: kageData,
     }) as Record<string, string>,
   };
+};
+
+/** One operator in the composition and the boxes of its parts, for Adjust layout. */
+export interface LayoutLevel {
+  /** The slot this level is, `[]` for the outer layout (see `slotAt`). */
+  path: number[];
+  operator: IdsOperator;
+  /** In this level's own 0–200 square. */
+  boxes: KageBox[];
+  defaults: KageBox[];
+}
+
+/** Every level of the composition, outer first, each nested one after its parent. */
+export const layoutLevels = (
+  operator: IdsOperator,
+  parts: ComposerSlot[],
+  registry: ProjectGlyphRegistry,
+  layoutBoxes?: KageBox[] | null,
+  path: number[] = [],
+): LayoutLevel[] => {
+  const names = parts.map((part, index) =>
+    part.kind === 'leaf'
+      ? resolveComponentInput(drawnLeafInput(part, operator, index), registry).name
+      : '',
+  );
+  const defaults = defaultBoxesFor(operator, names);
+  return [
+    { path, operator, defaults, boxes: layoutBoxes ?? defaults },
+    ...parts.flatMap((part, index) =>
+      part.kind === 'nested'
+        ? layoutLevels(part.operator, part.parts, registry, part.boxes, [...path, index])
+        : [],
+    ),
+  ];
 };
 
 /**
@@ -246,7 +281,9 @@ export const previewComposerTree = (
   ) as Record<string, string>;
   const { svg, unresolvedComponents } = renderKageToSvg(kageData, extraComponents);
   // Hand-tuned boxes no longer match the standard IDS → Unicode layout.
-  const handAdjusted = Boolean(layoutBoxes && !boxesEqual(layoutBoxes, defaultBoxesFor(operator)));
+  const handAdjusted = layoutLevels(operator, parts, registry, layoutBoxes).some(
+    (level) => !boxesEqual(level.boxes, level.defaults),
+  );
   return {
     svg,
     kageData,
@@ -395,7 +432,7 @@ const persistSlot = async (
     }
   }
 
-  const kageData = composeKageData(slot.operator, partNames);
+  const kageData = composeKageData(slot.operator, partNames, slot.boxes);
   const { svg, unresolvedComponents } = renderKageToSvg(kageData, extraComponents);
   if (unresolvedComponents.length > 0) {
     return {

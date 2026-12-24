@@ -140,3 +140,21 @@ describe('guessOperatorFromKageData', () => {
     expect(guessOperatorFromKageData('1:0:0:0:0:200:200')).toBe('⿻');
   });
 });
+
+describe('component layouts', () => {
+  it('draws 氵 on the left in its left-hand shape, with GlyphWiki’s boxes for 涬', () => {
+    expect(composeKageData('⿰', ['u6c35', 'u5e78'])).toBe(
+      '99:0:0:3:0:151:197:u6c35-01:0:0:0$99:0:0:55:0:198:200:u5e78:0:0:0',
+    );
+  });
+
+  it('lets the lower part rise between the strokes of 𡗗', () => {
+    const [top, bottom] = defaultBoxesFor('⿱', ['u215d7', 'u5e78']);
+    expect(bottom!.top).toBeLessThan(top!.bottom - 50);
+  });
+
+  it('keeps the even split for other components and positions', () => {
+    expect(defaultBoxesFor('⿰', ['u5e78', 'u6c35'])).toEqual(defaultBoxesFor('⿰'));
+    expect(defaultBoxesFor('⿱', ['u5e78', 'u215d7'])).toEqual(defaultBoxesFor('⿱'));
+  });
+});

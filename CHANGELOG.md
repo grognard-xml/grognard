@@ -1421,3 +1421,8 @@ The last step of an import (and `finalize_body` run over a file already in the p
 ### Find across tags
 
 - In the Visual editor, **Find** now searches the text as it reads, so 祈䎶用魚 is found even when one of those characters is tagged. A note in the middle of a phrase is skipped over, and notes are searched on their own. Replace still leaves matches that cross tags alone; Source mode searches the XML as before.
+
+### Character composer layout
+
+- **Adjust layout** now reaches every component, including those inside a nested layout, such as the upper and lower halves of the right side in ⿰氵⿱𡗗幸.
+- Better default spacing for 氵 on the left, which now takes its left-hand shape, and for 𡗗 (the top of 泰), whose long strokes now reach down beside the part below.
