@@ -1439,3 +1439,7 @@ The last step of an import (and `finalize_body` run over a file already in the p
 ### Clicking at the end of a tag
 
 - A click just after a tag now puts the cursor outside it, as a click just before one already did. A click on a tag’s first or last character stays inside.
+
+### Colours for tags with attributes
+
+- In the CSS panel, a **+** on a tag that has attributes adds a colour rule for one of them, either for **any value** (`//seg[@ana]`) or for one value (`//seg[@type="definition"]`). A tag can carry several rules, listed under it. An exact-value rule wins over an any-value one.

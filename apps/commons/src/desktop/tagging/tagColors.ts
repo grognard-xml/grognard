@@ -24,23 +24,38 @@ const DEFAULT_TAG_COLORS: Record<string, TagColorEntry> = {
 };
 
 /**
- * Rule keys let one tag carry several appearances depending on an attribute value:
- * `persName` is the plain tag rule, `persName[type=author]` applies only when
- * the element has `type="author"`.
+ * Rule keys let one tag carry several appearances depending on its attributes:
+ * `persName` is the plain tag rule, `persName[ref]` applies when the element has a
+ * `ref` attribute at all, and `persName[type=author]` only when `type="author"`.
  */
 export interface TagRuleKey {
   tagName: string;
   attrName?: string;
+  /** Absent in a rule for any value. */
   attrValue?: string;
 }
 
-export const makeTagRuleKey = (tagName: string, attrName?: string, attrValue?: string): string =>
-  attrName ? `${tagName}[${attrName}=${attrValue ?? ''}]` : tagName;
+export const makeTagRuleKey = (tagName: string, attrName?: string, attrValue?: string): string => {
+  if (!attrName) return tagName;
+  return attrValue === undefined
+    ? `${tagName}[${attrName}]`
+    : `${tagName}[${attrName}=${attrValue}]`;
+};
 
 export const parseTagRuleKey = (key: string): TagRuleKey => {
-  const match = /^([^[\]]+)\[([^=\]]+)=([\s\S]*)\]$/.exec(key);
+  const match = /^([^[\]]+)\[([^=\]]+)(?:=([\s\S]*))?\]$/.exec(key);
   if (!match) return { tagName: key };
-  return { tagName: match[1]!, attrName: match[2]!, attrValue: match[3]! };
+  const [, tagName, attrName, attrValue] = match;
+  return attrValue === undefined
+    ? { tagName: tagName!, attrName: attrName! }
+    : { tagName: tagName!, attrName: attrName!, attrValue };
+};
+
+/** Plain tag rules, then "any value" rules, then exact values: later ones win in CSS. */
+export const tagRuleRank = (key: string): number => {
+  const { attrName, attrValue } = parseTagRuleKey(key);
+  if (attrName === undefined) return 0;
+  return attrValue === undefined ? 1 : 2;
 };
 
 const cssString = (value: string): string => value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -157,12 +172,8 @@ export const generateTagColorsCss = (file: TagColorsFile): string => {
   const mergedTags = { ...DEFAULT_TAG_COLORS, ...file.tags };
   const lines = ['/* Generated from schema/tag-colors.json — do not edit by hand */'];
 
-  // Plain tag rules first so attribute rules, which come later, win on equal specificity.
-  const keys = Object.keys(mergedTags).sort(
-    (a, b) =>
-      Number(parseTagRuleKey(a).attrName !== undefined) -
-      Number(parseTagRuleKey(b).attrName !== undefined),
-  );
+  // All have the same specificity on the element itself, so the order decides.
+  const keys = Object.keys(mergedTags).sort((a, b) => tagRuleRank(a) - tagRuleRank(b));
 
   for (const key of keys) {
     const { tagName, attrName, attrValue } = parseTagRuleKey(key);
@@ -173,13 +184,14 @@ export const generateTagColorsCss = (file: TagColorsFile): string => {
     if (!highlight && !text) continue;
 
     const base = `*[_tag='${tagName}']`;
-    // :where() keeps descendants at the same specificity as plain tag rules.
-    const descendantBase =
+    // A prefixed name such as xml:base needs its colon escaped in a selector.
+    const condition =
       attrName === undefined
-        ? base
-        : `${base}:where([${attrName}='${cssString(attrValue ?? '')}'])`;
-    const selfBase =
-      attrName === undefined ? base : `${base}[${attrName}='${cssString(attrValue ?? '')}']`;
+        ? ''
+        : `[${attrName.replace(/[:.]/g, '\\$&')}${attrValue === undefined ? '' : `='${cssString(attrValue)}'`}]`;
+    // :where() keeps descendants at the same specificity as plain tag rules.
+    const descendantBase = condition ? `${base}:where(${condition})` : base;
+    const selfBase = `${base}${condition}`;
     const selector = `${selfBase}, ${descendantBase} *`;
     const rules: string[] = ['box-decoration-break: clone', '-webkit-box-decoration-break: clone'];
     if (highlight) rules.push(`background-color: ${highlight}`);

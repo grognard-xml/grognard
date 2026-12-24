@@ -1,16 +1,16 @@
+import AddIcon from '@mui/icons-material/Add';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import CloseIcon from '@mui/icons-material/Close';
-import RuleIcon from '@mui/icons-material/Rule';
 import {
-  Badge,
   Box,
-  Button,
   Checkbox,
   Chip,
-  Collapse,
   IconButton,
+  ListSubheader,
+  Menu,
   MenuItem,
   Paper,
-  Select,
   Stack,
   Tooltip,
   Typography,
@@ -118,7 +118,6 @@ const ColorControls = ({
 };
 
 interface AttributeRulesProps {
-  cssSuggestions: CssRuleSuggestion[];
   disabled: boolean;
   supportsHighlight: boolean;
   tagColors: TagColorsFile | null;
@@ -127,9 +126,14 @@ interface AttributeRulesProps {
   updateEntry: UpdateEntry;
 }
 
-/** Sub-list under a tag: one colour rule per attribute value, plus an "add rule" row. */
+const ruleLabel = (attrName: string, attrValue?: string) =>
+  attrValue === undefined ? `@${attrName}` : `@${attrName}="${attrValue}"`;
+
+const total = (counts: Record<string, number>) =>
+  Object.values(counts).reduce((sum, count) => sum + count, 0);
+
+/** The attribute rules of one tag, one row each. */
 const AttributeRules = ({
-  cssSuggestions,
   disabled,
   supportsHighlight,
   tagColors,
@@ -137,55 +141,28 @@ const AttributeRules = ({
   tagStats,
   updateEntry,
 }: AttributeRulesProps) => {
-  const { t } = useTranslation();
-  const [attrName, setAttrName] = useState('');
-  const [attrValue, setAttrValue] = useState('');
-
   const file = tagColors ?? { version: 1 as const, tags: {} };
   const ruleKeys = getAttributeRuleKeys(file, tagName);
+  if (ruleKeys.length === 0) return null;
   const attrValues = tagStats.project.attrValues[tagName] ?? {};
-  const attrNames = Object.keys(attrValues).sort((a, b) => a.localeCompare(b));
-  const valueCounts = attrValues[attrName] ?? {};
-  const availableValues = Object.keys(valueCounts)
-    .filter((value) => !ruleKeys.includes(makeTagRuleKey(tagName, attrName, value)))
-    .sort((a, b) => a.localeCompare(b));
-
-  const createRule = (name: string, value: string) =>
-    updateEntry(makeTagRuleKey(tagName, name, value), () => ({ highlight: NEW_RULE_HIGHLIGHT }));
-
-  const addRule = () => {
-    if (!attrName || !attrValue) return;
-    createRule(attrName, attrValue);
-    setAttrValue('');
-  };
-
-  // Attribute values the project stylesheet already treats specially, not yet given a colour.
-  const suggestions = cssSuggestions.filter(
-    (suggestion) =>
-      suggestion.tagName === tagName &&
-      !ruleKeys.includes(makeTagRuleKey(tagName, suggestion.attrName, suggestion.attrValue)),
-  );
 
   return (
-    <Stack spacing={0.5} sx={{ borderLeft: 2, borderColor: 'divider', ml: 2, mt: 0.5, pl: 1 }}>
-      {ruleKeys.length === 0 && suggestions.length === 0 ? (
-        <Typography color="text.secondary" variant="caption">
-          {t('LWC.desktop.tagging.tag_appearance_rules_empty')}
-        </Typography>
-      ) : null}
+    <Stack spacing={0.5} sx={{ borderLeft: 2, borderColor: 'divider', ml: 2, pl: 1 }}>
       {ruleKeys.map((key) => {
-        const parsed = parseTagRuleKey(key);
+        const { attrName = '', attrValue } = parseTagRuleKey(key);
         const colors = resolveTagColor(file, key) ?? {};
-        const count = attrValues[parsed.attrName ?? '']?.[parsed.attrValue ?? ''];
+        const counts = attrValues[attrName] ?? {};
+        const count = attrValue === undefined ? total(counts) : counts[attrValue];
+        const label = ruleLabel(attrName, attrValue);
         return (
           <Stack alignItems="center" direction="row" gap={0.75} key={key} sx={{ minWidth: 0 }}>
             <Typography
               fontSize="0.8125rem"
               sx={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}
               noWrap
-              title={key}
+              title={label}
             >
-              {parsed.attrName}={parsed.attrValue}
+              {label}
               {count ? (
                 <Typography color="text.secondary" component="span" fontSize="0.75rem">
                   {' '}
@@ -212,82 +189,134 @@ const AttributeRules = ({
           </Stack>
         );
       })}
-      {suggestions.length > 0 ? (
-        <Stack spacing={0.5}>
-          <Typography color="text.secondary" variant="caption">
-            {t('LWC.desktop.tagging.tag_appearance_rules_from_css')}
-          </Typography>
-          <Stack direction="row" flexWrap="wrap" gap={0.5}>
-            {suggestions.map(({ attrName: name, attrValue: value }) => (
-              <Chip
-                aria-label={`${tagName} add rule ${name}=${value}`}
-                disabled={disabled}
-                key={`${name}=${value}`}
-                label={`+ ${name}=${value}`}
-                onClick={() => createRule(name, value)}
-                size="small"
-                variant="outlined"
-              />
-            ))}
-          </Stack>
-        </Stack>
-      ) : null}
-      {attrNames.length > 0 ? (
-        <Stack alignItems="center" direction="row" gap={0.5}>
-          <Select
-            displayEmpty
-            disabled={disabled}
-            inputProps={{ 'aria-label': `${tagName} rule attribute` }}
-            onChange={(event) => {
-              setAttrName(event.target.value);
-              setAttrValue('');
-            }}
-            size="small"
-            sx={{ flex: 1, fontSize: '0.8125rem', minWidth: 0 }}
-            value={attrName}
-          >
-            <MenuItem value="">
-              <em>{t('LWC.desktop.tagging.tag_appearance_rule_attribute')}</em>
-            </MenuItem>
-            {attrNames.map((name) => (
-              <MenuItem key={name} value={name}>
-                {name}
-              </MenuItem>
-            ))}
-          </Select>
-          <Select
-            displayEmpty
-            disabled={disabled || !attrName}
-            inputProps={{ 'aria-label': `${tagName} rule value` }}
-            onChange={(event) => setAttrValue(event.target.value)}
-            size="small"
-            sx={{ flex: 1, fontSize: '0.8125rem', minWidth: 0 }}
-            value={attrValue}
-          >
-            <MenuItem value="">
-              <em>{t('LWC.desktop.tagging.tag_appearance_rule_value')}</em>
-            </MenuItem>
-            {availableValues.map((value) => (
-              <MenuItem key={value} value={value}>
-                {value || '∅'}
-              </MenuItem>
-            ))}
-          </Select>
-          <Button
-            disabled={disabled || !attrName || !attrValue}
-            onClick={addRule}
-            size="small"
-            sx={{ flexShrink: 0, minWidth: 0 }}
-          >
-            {t('LWC.desktop.tagging.tag_appearance_rule_add')}
-          </Button>
-        </Stack>
-      ) : (
-        <Typography color="text.secondary" variant="caption">
-          {t('LWC.desktop.tagging.tag_appearance_rules_no_attributes')}
-        </Typography>
-      )}
     </Stack>
+  );
+};
+
+interface AddRuleButtonProps {
+  cssSuggestions: CssRuleSuggestion[];
+  disabled: boolean;
+  tagColors: TagColorsFile | null;
+  tagName: string;
+  tagStats: TagUsageStats;
+  updateEntry: UpdateEntry;
+}
+
+/** The + on a tag row: choose an attribute, then any value or one of the values in use. */
+const AddRuleButton = ({
+  cssSuggestions,
+  disabled,
+  tagColors,
+  tagName,
+  tagStats,
+  updateEntry,
+}: AddRuleButtonProps) => {
+  const { t } = useTranslation();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [attrName, setAttrName] = useState<string | null>(null);
+
+  const ruleKeys = getAttributeRuleKeys(tagColors ?? { version: 1, tags: {} }, tagName);
+  const attrValues = tagStats.project.attrValues[tagName] ?? {};
+  const attrNames = Object.keys(attrValues).sort((a, b) => a.localeCompare(b));
+  const unused = (name: string, value?: string) =>
+    !ruleKeys.includes(makeTagRuleKey(tagName, name, value));
+  // Attribute values the project stylesheet already treats specially, not yet given a colour.
+  const suggestions = cssSuggestions.filter(
+    (suggestion) =>
+      suggestion.tagName === tagName && unused(suggestion.attrName, suggestion.attrValue),
+  );
+  if (attrNames.length === 0 && suggestions.length === 0) return null;
+
+  const close = () => setAnchor(null);
+  const createRule = (name: string, value?: string) => {
+    updateEntry(makeTagRuleKey(tagName, name, value), () => ({ highlight: NEW_RULE_HIGHLIGHT }));
+    close();
+  };
+
+  const counts = attrName ? (attrValues[attrName] ?? {}) : {};
+  const values = Object.keys(counts)
+    .filter((value) => unused(attrName!, value))
+    .sort((a, b) => a.localeCompare(b));
+  const count = (n: number) => (
+    <Typography color="text.secondary" component="span" fontSize="0.75rem" sx={{ ml: 1 }}>
+      ({n})
+    </Typography>
+  );
+
+  return (
+    <>
+      <Tooltip title={t('LWC.desktop.tagging.tag_appearance_add_rule')}>
+        <IconButton
+          aria-haspopup="menu"
+          aria-label={`${tagName} add attribute rule`}
+          disabled={disabled}
+          onClick={(event) => {
+            setAttrName(null);
+            setAnchor(event.currentTarget);
+          }}
+          size="small"
+          sx={{ flexShrink: 0, p: 0.25 }}
+        >
+          <AddIcon sx={{ fontSize: 18 }} />
+        </IconButton>
+      </Tooltip>
+      <Menu
+        anchorEl={anchor}
+        onClose={close}
+        open={Boolean(anchor)}
+        slotProps={{ paper: { sx: { maxHeight: 360, maxWidth: 320 } } }}
+      >
+        {attrName === null
+          ? [
+              suggestions.length > 0 ? (
+                <ListSubheader key="css">
+                  {t('LWC.desktop.tagging.tag_appearance_rules_from_css')}
+                </ListSubheader>
+              ) : null,
+              ...suggestions.map((suggestion) => (
+                <MenuItem
+                  dense
+                  key={`${suggestion.attrName}=${suggestion.attrValue}`}
+                  onClick={() => createRule(suggestion.attrName, suggestion.attrValue)}
+                >
+                  {ruleLabel(suggestion.attrName, suggestion.attrValue)}
+                </MenuItem>
+              )),
+              <ListSubheader key="attributes">
+                {t('LWC.desktop.tagging.tag_appearance_rule_attribute')}
+              </ListSubheader>,
+              ...attrNames.map((name) => (
+                <MenuItem dense key={`@${name}`} onClick={() => setAttrName(name)}>
+                  @{name}
+                  {count(total(attrValues[name]!))}
+                  <ChevronRightIcon sx={{ fontSize: 18, ml: 'auto', pl: 1 }} />
+                </MenuItem>
+              )),
+            ]
+          : [
+              <MenuItem dense key="back" onClick={() => setAttrName(null)}>
+                <ChevronLeftIcon sx={{ fontSize: 18, mr: 0.5 }} />@{attrName}
+              </MenuItem>,
+              <MenuItem
+                dense
+                disabled={!unused(attrName)}
+                key="any"
+                onClick={() => createRule(attrName)}
+              >
+                <em>{t('LWC.desktop.tagging.tag_appearance_rule_any_value')}</em>
+                {count(total(counts))}
+              </MenuItem>,
+              ...values.map((value) => (
+                <MenuItem dense key={`=${value}`} onClick={() => createRule(attrName, value)}>
+                  <Typography component="span" fontSize="inherit" noWrap title={value}>
+                    {value || '∅'}
+                  </Typography>
+                  {count(counts[value]!)}
+                </MenuItem>
+              )),
+            ]}
+      </Menu>
+    </>
   );
 };
 
@@ -305,7 +334,6 @@ export const CssPanel = ({ visible = true }: { visible?: boolean }) => {
   const [tagStats, setTagStats] = useState<TagUsageStats>(emptyStats);
   const [activeTagName, setActiveTagName] = useState('');
   const [cssSuggestions, setCssSuggestions] = useState<CssRuleSuggestion[]>([]);
-  const [expandedTags, setExpandedTags] = useState<Set<string>>(() => new Set());
 
   const saveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingEntryRef = useRef<{ tagName: string; colors: TagColorEntry | null } | null>(null);
@@ -536,11 +564,6 @@ export const CssPanel = ({ visible = true }: { visible?: boolean }) => {
               const colors = resolveTagColor(tagColors ?? { version: 1, tags: {} }, tagName) ?? {};
               const supportsHighlight = tagAppearanceSupportsHighlight(tagName);
               const disabled = readonly || !rootPath;
-              const ruleCount = getAttributeRuleKeys(
-                tagColors ?? { version: 1, tags: {} },
-                tagName,
-              ).length;
-              const expanded = expandedTags.has(tagName);
               return (
                 <Box key={tagName}>
                   <Stack
@@ -583,30 +606,14 @@ export const CssPanel = ({ visible = true }: { visible?: boolean }) => {
                     >
                       {tagName}
                     </Typography>
-                    <Tooltip title={t('LWC.desktop.tagging.tag_appearance_rules')}>
-                      <IconButton
-                        aria-expanded={expanded}
-                        aria-label={`${tagName} attribute rules`}
-                        onClick={() =>
-                          setExpandedTags((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(tagName)) next.delete(tagName);
-                            else next.add(tagName);
-                            return next;
-                          })
-                        }
-                        size="small"
-                        sx={{ flexShrink: 0, p: 0.25 }}
-                      >
-                        <Badge
-                          badgeContent={ruleCount}
-                          color="primary"
-                          sx={{ '& .MuiBadge-badge': { fontSize: 10, height: 14, minWidth: 14 } }}
-                        >
-                          <RuleIcon color={expanded ? 'primary' : 'action'} sx={{ fontSize: 18 }} />
-                        </Badge>
-                      </IconButton>
-                    </Tooltip>
+                    <AddRuleButton
+                      cssSuggestions={cssSuggestions}
+                      disabled={disabled}
+                      tagColors={tagColors}
+                      tagName={tagName}
+                      tagStats={tagStats}
+                      updateEntry={updateEntry}
+                    />
                     <ColorControls
                       colors={colors}
                       disabled={disabled}
@@ -615,17 +622,14 @@ export const CssPanel = ({ visible = true }: { visible?: boolean }) => {
                       supportsHighlight={supportsHighlight}
                     />
                   </Stack>
-                  <Collapse in={expanded} mountOnEnter unmountOnExit>
-                    <AttributeRules
-                      cssSuggestions={cssSuggestions}
-                      disabled={disabled}
-                      supportsHighlight={supportsHighlight}
-                      tagColors={tagColors}
-                      tagName={tagName}
-                      tagStats={tagStats}
-                      updateEntry={updateEntry}
-                    />
-                  </Collapse>
+                  <AttributeRules
+                    disabled={disabled}
+                    supportsHighlight={supportsHighlight}
+                    tagColors={tagColors}
+                    tagName={tagName}
+                    tagStats={tagStats}
+                    updateEntry={updateEntry}
+                  />
                 </Box>
               );
             })}

@@ -175,4 +175,22 @@ describe('tagColors', () => {
     expect(doc.getElementById('tagColors')?.textContent).toContain("*[_tag='persName']");
     expect(injectTagColorsCss(cssText)).toBe(true);
   });
+
+  test('a rule without a value matches any value, and exact values override it', () => {
+    expect(makeTagRuleKey('seg', 'ana')).toBe('seg[ana]');
+    expect(parseTagRuleKey('seg[ana]')).toEqual({ tagName: 'seg', attrName: 'ana' });
+
+    const css = generateTagColorsCss({
+      version: 1,
+      tags: {
+        'seg[type=definition]': { highlight: '#111111' },
+        'seg[ana]': { highlight: '#222222' },
+        'seg[xml:base]': { highlight: '#333333' },
+      },
+    });
+
+    expect(css).toContain("*[_tag='seg'][ana], *[_tag='seg']:where([ana]) *");
+    expect(css).toContain("*[_tag='seg'][xml\\:base]");
+    expect(css.indexOf('#222222')).toBeLessThan(css.indexOf('#111111'));
+  });
 });
