@@ -91,6 +91,8 @@ export const UnifiedLeftPanel = () => {
     setCollapsed(true);
   }, []);
 
+  const isCollapsed = useCallback(() => collapsedRef.current, []);
+
   const handleWidthChange = useCallback(
     (nextWidth: number) => {
       const clamped = clampWidth(nextWidth, panelMinWidth);
@@ -105,7 +107,7 @@ export const UnifiedLeftPanel = () => {
   );
 
   useEffect(() => {
-    window.__desktopLeftPanel = { showTab, expand, collapse };
+    window.__desktopLeftPanel = { showTab, expand, collapse, isCollapsed };
 
     const onShowEvent = (event: Event) => {
       const detail = (event as CustomEvent<DesktopLeftPanelShowDetail>).detail;
@@ -118,7 +120,7 @@ export const UnifiedLeftPanel = () => {
       delete window.__desktopLeftPanel;
       window.removeEventListener(DESKTOP_LEFT_PANEL_EVENT, onShowEvent);
     };
-  }, [collapse, expand, showTab]);
+  }, [collapse, expand, isCollapsed, showTab]);
 
   // Hide the left panel while a docked review pane is open; restore if it was
   // expanded. Driven by the CustomEvent's `detail.active` (the authoritative

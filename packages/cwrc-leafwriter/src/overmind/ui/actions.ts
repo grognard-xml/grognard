@@ -358,12 +358,22 @@ export const changePanel = (
   sidePanel.activePanel = panelId;
 };
 
+/** Reopens the side panels that switching to Source mode closed. */
+const restorePanelsClosedForSource = (state: Context['state']) => {
+  const closed = state.ui.panelsClosedForSource;
+  if (!closed) return;
+  state.ui.panelsClosedForSource = null;
+  if (closed.left) window.__desktopLeftPanel?.expand();
+  if (closed.right) window.__desktopRightPanel?.expand();
+};
+
 export const setEditorViewMode = ({ state }: Context, mode: EditorViewMode) => {
   if (state.ui.editorViewMode === mode) return;
 
   state.ui.editorViewMode = mode;
   window.writer?.layoutManager?.setEditorViewMode(mode);
   window.dispatchEvent(new CustomEvent('desktop:editor-view-mode-changed', { detail: { mode } }));
+  if (mode === 'visual') restorePanelsClosedForSource(state);
 };
 
 export const enterTranslationMode = (
@@ -520,6 +530,7 @@ export const resetSourceEditor = ({ state }: Context) => {
       new CustomEvent('desktop:editor-view-mode-changed', { detail: { mode: 'visual' } }),
     );
   }
+  restorePanelsClosedForSource(state);
 };
 
 const resolveSourceEditorContent = async (state: Context['state']): Promise<string> => {
@@ -628,6 +639,10 @@ export const enterSourceMode = async (
   if (state.ui.editorViewMode !== 'source') {
     actions.ui.setEditorViewMode('source');
     if (!options?.restoring) {
+      state.ui.panelsClosedForSource = {
+        left: window.__desktopLeftPanel?.isCollapsed() === false,
+        right: window.__desktopRightPanel?.isCollapsed() === false,
+      };
       window.__desktopLeftPanel?.collapse();
       window.__desktopRightPanel?.collapse();
     }

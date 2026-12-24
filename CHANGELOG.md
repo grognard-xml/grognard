@@ -1426,3 +1426,7 @@ The last step of an import (and `finalize_body` run over a file already in the p
 
 - **Adjust layout** now reaches every component, including those inside a nested layout, such as the upper and lower halves of the right side in ⿰氵⿱𡗗幸.
 - Better default spacing for 氵 on the left, which now takes its left-hand shape, and for 𡗗 (the top of 泰), whose long strokes now reach down beside the part below.
+
+### Source mode
+
+- Going back from Source mode to the editor reopens the side panels that switching to Source closed.

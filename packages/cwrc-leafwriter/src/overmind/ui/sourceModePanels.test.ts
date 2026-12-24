@@ -1,4 +1,9 @@
-import { enterSourceMode, openDocumentInSourceMode, setEditorViewMode } from './actions';
+import {
+  enterSourceMode,
+  openDocumentInSourceMode,
+  resetSourceEditor,
+  setEditorViewMode,
+} from './actions';
 
 const setup = () => {
   const state = {
@@ -8,6 +13,7 @@ const setup = () => {
       sourceCurrentContent: '',
       sourceVisualOutOfSync: false,
       sourcePendingCursorOffset: null,
+      panelsClosedForSource: null,
     },
     editor: { enableXmlEditing: true },
     document: { xml: '<TEI><text><body><p>x</p></body></text></TEI>' },
@@ -22,7 +28,12 @@ const setup = () => {
       setDocumentXml: jest.fn(),
     },
   };
-  const panels = { left: { collapse: jest.fn() }, right: { collapse: jest.fn() } };
+  const panel = () => ({
+    collapse: jest.fn(),
+    expand: jest.fn(),
+    isCollapsed: jest.fn(() => false),
+  });
+  const panels = { left: panel(), right: panel() };
   const w = window as unknown as Record<string, unknown>;
   w.__desktopLeftPanel = panels.left;
   w.__desktopRightPanel = panels.right;
@@ -82,5 +93,36 @@ describe('side panels and Source mode', () => {
     await enterSourceMode(context);
 
     expect(panels.left.collapse).not.toHaveBeenCalled();
+  });
+
+  it('reopens both panels on the way back to the Visual editor', async () => {
+    const { context, panels, state } = setup();
+
+    await enterSourceMode(context);
+    setEditorViewMode({ state } as never, 'visual');
+
+    expect(panels.left.expand).toHaveBeenCalledTimes(1);
+    expect(panels.right.expand).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a panel closed if it was closed before Source mode', async () => {
+    const { context, panels, state } = setup();
+    panels.right.isCollapsed.mockReturnValue(true);
+
+    await enterSourceMode(context);
+    setEditorViewMode({ state } as never, 'visual');
+
+    expect(panels.left.expand).toHaveBeenCalledTimes(1);
+    expect(panels.right.expand).not.toHaveBeenCalled();
+  });
+
+  it('reopens the panels when the Source editor is reset, as on a tab switch', async () => {
+    const { context, panels } = setup();
+
+    await enterSourceMode(context);
+    resetSourceEditor(context);
+
+    expect(panels.left.expand).toHaveBeenCalledTimes(1);
+    expect(panels.right.expand).toHaveBeenCalledTimes(1);
   });
 });

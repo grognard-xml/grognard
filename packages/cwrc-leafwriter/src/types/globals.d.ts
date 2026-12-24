@@ -12,6 +12,7 @@ declare global {
 
   interface DesktopLeftPanelBridge {
     collapse: () => void;
+    isCollapsed: () => boolean;
     expand: () => void;
     showTab: (tab: DesktopLeftPanelTab) => void;
   }
@@ -21,6 +22,7 @@ declare global {
 
   interface DesktopRightPanelBridge {
     collapse: () => void;
+    isCollapsed: () => boolean;
     expand: () => void;
     showTab: (tab: DesktopRightPanelTab) => void;
   }

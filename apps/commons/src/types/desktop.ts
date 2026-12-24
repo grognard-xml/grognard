@@ -967,6 +967,7 @@ declare global {
     electronAPI?: ElectronAPI;
     __desktopRightPanel?: {
       collapse: () => void;
+      isCollapsed: () => boolean;
       expand: () => void;
       showTab: (tab: DesktopRightPanelTab) => void;
       dismissTab: (tab: DesktopRightPanelTab) => void;

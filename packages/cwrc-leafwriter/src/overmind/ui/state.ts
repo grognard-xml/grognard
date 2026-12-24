@@ -52,6 +52,8 @@ type State = {
    */
   sourceVisualOutOfSync: boolean;
   sourcePendingCursorOffset: number | null;
+  /** Side panels that switching to Source mode closed, to reopen on the way back. */
+  panelsClosedForSource: { left: boolean; right: boolean } | null;
   fullscreen: boolean;
   layout: LayoutProps;
   markupPanel: {
@@ -93,6 +95,7 @@ export const state: State = {
   sourceOriginalContent: '',
   sourceVisualOutOfSync: false,
   sourcePendingCursorOffset: null,
+  panelsClosedForSource: null,
   fullscreen: false,
   layout: {
     outerLeft: { id: 'left', items: [Panel.toc, Panel.markup] },

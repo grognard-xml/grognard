@@ -2,6 +2,7 @@ import type { SidebarTabId } from '@src/icons/tab';
 
 export interface DesktopLeftPanelBridge {
   collapse: () => void;
+  isCollapsed: () => boolean;
   expand: () => void;
   showTab: (tab: SidebarTabId) => void;
 }
