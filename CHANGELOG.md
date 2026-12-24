@@ -1430,3 +1430,8 @@ The last step of an import (and `finalize_body` run over a file already in the p
 ### Source mode
 
 - Going back from Source mode to the editor reopens the side panels that switching to Source closed.
+
+### Moving through tags from the keyboard
+
+- With a whole tag selected, as after clicking it in the location bar, **Ctrl+Option+←/→** (Alt+Shift+←/→ on Windows and Linux) now moves its closing edge. Add Shift (Ctrl on Windows and Linux) to move the opening edge.
+- **Ctrl+Option+↓** (Alt+Shift+↓) selects the containing tag, such as the `<p>` around a `<seg>`, and **↑** goes back in.

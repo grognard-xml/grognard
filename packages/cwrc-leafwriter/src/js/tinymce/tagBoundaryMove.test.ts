@@ -2,6 +2,7 @@ import {
   boundaryZones,
   chooseBoundaryEdge,
   dragTagBoundaryTo,
+  asksForOpeningBoundary,
   matchesTagBoundaryMove,
   moveTagBoundary,
   zoneAt,
@@ -106,6 +107,15 @@ describe('matchesTagBoundaryMove', () => {
     expect(matchesTagBoundaryMove(key({ code: 'ArrowRight', ctrlKey: true }), false)).toBe(false);
     expect(
       matchesTagBoundaryMove(key({ code: 'ArrowUp', altKey: true, shiftKey: true }), false),
+    ).toBe(false);
+  });
+
+  test('one more modifier asks for the opening boundary', () => {
+    const mac = key({ code: 'ArrowLeft', ctrlKey: true, altKey: true, shiftKey: true });
+    expect(matchesTagBoundaryMove(mac, true)).toBe(true);
+    expect(asksForOpeningBoundary(mac, true)).toBe(true);
+    expect(
+      asksForOpeningBoundary(key({ code: 'ArrowLeft', altKey: true, shiftKey: true }), false),
     ).toBe(false);
   });
 });

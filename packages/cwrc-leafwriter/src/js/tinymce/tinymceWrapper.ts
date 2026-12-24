@@ -79,9 +79,11 @@ import {
   type BoundaryInsertSnapshot,
   type TextCaret,
 } from './tagBoundaryInput';
+import { enclosingTag, firstChildTag, selectedTag, tagTreeStep } from './tagTree';
 import { attachTagBoundaryDrag } from './tagBoundaryDrag';
 import {
   caretInsideBoundary,
+  asksForOpeningBoundary,
   chooseBoundaryEdge,
   matchesTagBoundaryMove,
   moveTagBoundary,
@@ -2135,19 +2137,78 @@ export const tinymceWrapperInit = function ({
     placeCaret(step.caret);
   };
 
+  /** Set while one of our arrow chords is down, so its keyup leaves the selection alone. */
+  let swallowedArrow: string | null = null;
+
+  /** The tag each tag was last left from, so that going back in returns there. */
+  const cameFrom = new WeakMap<Element, Element>();
+
+  /** Select a whole tag, as the location bar does. */
+  const selectWholeTag = (tag: Element) => {
+    const editor = writer.editor;
+    if (!editor) return;
+    // Drop any caret still being held at a tag edge, or it would replace this selection.
+    boundaryStepGeneration += 1;
+    pendingBoundaryStep = null;
+    pinnedInsideStart = null;
+    pinnedOutsideAfter = null;
+    if (tag.id) {
+      writer.utilities.selectNode({ id: tag.id });
+    } else {
+      const range = editor.dom.createRng();
+      range.selectNode(tag);
+      editor.selection.setRng(range);
+    }
+    editor.nodeChanged();
+  };
+
   /**
-   * Alt+Shift+←/→ (Ctrl+Option on Mac): move the opening or closing boundary of the tag at the
-   * caret, whichever the caret is nearer to, by one character. See tagBoundaryMove.ts.
+   * Alt+Shift+↑/↓ (Ctrl+Option on Mac): select the tag around the selection (down) or the one
+   * inside it (up). From a caret, the first press selects the tag the caret is in.
    */
-  const moveBoundaryByKeyboard = (direction: 'left' | 'right') => {
+  const stepThroughTagTree = (step: 'out' | 'in') => {
+    const editor = writer.editor;
+    if (!editor) return;
+    const body = editor.getBody();
+    const range = editor.selection.getRng();
+    const current = selectedTag(range, body, isTagOrCombinedEl);
+    if (!current) {
+      const around = enclosingTag(range.startContainer, body, isTagOrCombinedEl);
+      if (around) selectWholeTag(around);
+      return;
+    }
+    if (step === 'out') {
+      const parent = enclosingTag(current.parentNode, body, isTagOrCombinedEl);
+      if (!parent) return;
+      cameFrom.set(parent, current);
+      selectWholeTag(parent);
+      return;
+    }
+    const remembered = cameFrom.get(current);
+    const child =
+      remembered && current.contains(remembered)
+        ? remembered
+        : firstChildTag(current, isTagOrCombinedEl);
+    if (child) selectWholeTag(child);
+  };
+
+  /**
+   * Alt+Shift+←/→ (Ctrl+Option on Mac): move a tag boundary by one character. With a caret, that
+   * of the tag at the caret, whichever boundary the caret is nearer to. With a whole tag
+   * selected, its closing boundary. One more modifier moves the opening boundary instead.
+   * See tagBoundaryMove.ts.
+   */
+  const moveBoundaryByKeyboard = (direction: 'left' | 'right', opening: boolean) => {
     const editor = writer.editor;
     if (!editor || writer.isReadOnly === true) return;
     const rng = editor.selection.getRng();
-    if (!rng.collapsed) return;
 
     let tag: Element | null;
     let edge: 'start' | 'end' = 'end';
-    if (currentBoundaryElement && currentBoundaryIsExternal) {
+    const whole = rng.collapsed ? null : selectedTag(rng, editor.getBody(), isTagOrCombinedEl);
+    if (!rng.collapsed) {
+      tag = whole && isInlineEdgeTag(whole) ? whole : null;
+    } else if (currentBoundaryElement && currentBoundaryIsExternal) {
       // Caret is just outside the tag: the boundary it is touching.
       tag = currentBoundaryElement;
       edge = currentBoundarySide === 'before' ? 'start' : 'end';
@@ -2158,6 +2219,7 @@ export const tinymceWrapperInit = function ({
       if (tag) edge = chooseBoundaryEdge(tag, rng.startContainer, rng.startOffset);
     }
     if (!tag) return;
+    if (opening) edge = 'start';
 
     const target = tag;
     // Only inline tags can be absorbed or pushed out; blocks and plain markup are left alone.
@@ -2170,6 +2232,12 @@ export const tinymceWrapperInit = function ({
     const moved = result as ReturnType<typeof moveTagBoundary> | null;
     if (!moved?.moved || !moved.caret) return;
 
+    if (whole) {
+      // Keep the tag selected, so that the next press carries on.
+      selectWholeTag(target);
+      finishBoundaryEdit();
+      return;
+    }
     commitBoundaryCaret(moved.caret, target, edge === 'start', false);
     finishBoundaryEdit();
   };
@@ -2327,7 +2395,20 @@ export const tinymceWrapperInit = function ({
     if (matchesTagBoundaryMove(event, isMac)) {
       event.preventDefault();
       event.stopPropagation();
-      moveBoundaryByKeyboard(event.code === 'ArrowLeft' ? 'left' : 'right');
+      swallowedArrow = event.code;
+      moveBoundaryByKeyboard(
+        event.code === 'ArrowLeft' ? 'left' : 'right',
+        asksForOpeningBoundary(event, isMac),
+      );
+      return;
+    }
+
+    const treeStep = tagTreeStep(event, isMac);
+    if (treeStep) {
+      event.preventDefault();
+      event.stopPropagation();
+      swallowedArrow = event.code;
+      stepThroughTagTree(treeStep);
       return;
     }
 
@@ -2570,6 +2651,12 @@ export const tinymceWrapperInit = function ({
   const onKeyUpHandler = (event: KeyboardEvent) => {
     // TinyMCE's own keyup can bounce a caret we just placed inside a segment.
     applyPendingBoundaryStep();
+
+    if (swallowedArrow === event.code) {
+      swallowedArrow = null;
+      updateTagBoundaryState();
+      return;
+    }
 
     // nav keys and backspace check
     switch (event.code) {

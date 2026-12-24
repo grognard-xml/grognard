@@ -200,14 +200,18 @@ export const chooseBoundaryEdge = (tag: Element, container: Node, offset: number
   return before * 2 < total ? 'start' : 'end';
 };
 
-/** Alt+Shift+←/→ (Windows, Linux) or Ctrl+Option+←/→ (Mac). */
+/**
+ * Alt+Shift+←/→ (Windows, Linux) or Ctrl+Option+←/→ (Mac). One more modifier (Ctrl, or Shift
+ * on a Mac) asks for the opening boundary: see `asksForOpeningBoundary`.
+ */
 export const matchesTagBoundaryMove = (event: KeyboardEvent, isMac: boolean): boolean => {
   if (event.code !== 'ArrowLeft' && event.code !== 'ArrowRight') return false;
   if (event.isComposing || event.metaKey) return false;
-  return isMac
-    ? event.ctrlKey && event.altKey && !event.shiftKey
-    : event.altKey && event.shiftKey && !event.ctrlKey;
+  return isMac ? event.ctrlKey && event.altKey : event.altKey && event.shiftKey;
 };
+
+export const asksForOpeningBoundary = (event: KeyboardEvent, isMac: boolean): boolean =>
+  isMac ? event.shiftKey : event.ctrlKey;
 
 export interface DocPoint {
   node: Node;
