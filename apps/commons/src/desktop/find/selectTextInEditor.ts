@@ -4,6 +4,7 @@ import {
   markWysiwygActiveFindLine,
   clearWysiwygFindLineMarkers,
 } from './findLineMarkers';
+import { watchForFindDismiss } from './findHighlightDismiss';
 import type { ResolvedTextHit } from './resolveTextHitInXml';
 
 const unhideNotes = (element: Element) => {
@@ -182,6 +183,7 @@ export const highlightTextHitInEditor = (from: ResolvedTextHit, to = from): bool
 
     const [firstSpan] = activeFindHighlightSpans;
     if (firstSpan) markWysiwygActiveFindLine(body, firstSpan);
+    watchForFindDismiss(clearActiveFindHighlightInEditor);
   });
 
   return activeFindHighlightSpans.length > 0;

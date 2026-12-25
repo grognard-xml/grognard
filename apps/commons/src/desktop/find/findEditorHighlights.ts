@@ -1,3 +1,4 @@
+import { watchForFindDismiss } from './findHighlightDismiss';
 import { clearFindHighlightsInSourceEditor } from './findSourceEditorHighlights';
 import {
   clearWysiwygFindLineMarkers,
@@ -178,6 +179,7 @@ export const applyFindHighlightsInEditor = (
     const activeBlock = getWysiwygLineBlock(activeSpan.element, body);
     markWysiwygFindLineBlocks(body, lineBlocks, activeBlock);
 
+    watchForFindDismiss(clearFindHighlights);
     applied = true;
   });
 

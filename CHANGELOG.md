@@ -1445,3 +1445,7 @@ The last step of an import (and `finalize_body` run over a file already in the p
 ### Colours for tags with attributes
 
 - In the CSS panel, a **+** on a tag that has attributes adds a colour rule for one of them, either for **any value** (`//seg[@ana]`) or for one value (`//seg[@type="definition"]`). A tag can carry several rules, listed under it. An exact-value rule wins over an any-value one.
+
+### Find: dismissing the highlighting
+
+- In the Visual editor, **Esc** now clears Find’s highlighting, and so does editing: typing, deleting, pasting or changing a tag. Your search and results stay in the panel, and choosing a result highlights it again. The caret and selection stay where they are.
