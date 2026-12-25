@@ -113,6 +113,20 @@ describe('AttributesPanel editing', () => {
     expect(attributes()['xml:id']).toBe('seg1b');
   });
 
+  it('wraps long values without letting a line break into them', async () => {
+    const user = await setup();
+    const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'xml:id' });
+    expect(field.tagName).toBe('TEXTAREA');
+
+    await user.clear(field);
+    await user.click(field);
+    await user.paste('a\nb');
+    expect(field.value).toBe('a b');
+
+    await user.type(field, '{Shift>}{Enter}{/Shift}');
+    expect(field.value).toBe('a b');
+  });
+
   it('writes a pending value when asked before a save', async () => {
     const user = await setup();
 

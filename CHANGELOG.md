@@ -1449,3 +1449,7 @@ The last step of an import (and `finalize_body` run over a file already in the p
 ### Find: dismissing the highlighting
 
 - In the Visual editor, **Esc** now clears Find’s highlighting, and so does editing: typing, deleting, pasting or changing a tag. Your search and results stay in the panel, and choosing a result highlights it again. The caret and selection stay where they are.
+
+### Attributes panel: long values wrap
+
+- A value field in the Attributes panel now grows to show a long value, wrapping at spaces, so `#lem-a #lem-b` is readable in full. Enter still commits the value.

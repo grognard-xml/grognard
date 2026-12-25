@@ -77,6 +77,18 @@ import {
   scrollTagWalkTargetIntoView,
 } from './tagWalkHighlight';
 
+/**
+ * Value fields grow with their text, wrapping at spaces. A single unbroken string such as an ID
+ * stays on one line and scrolls, as before.
+ */
+const WRAPPING_FIELD = {
+  multiline: true,
+  sx: { flex: 1, minWidth: 0, '& textarea': { overflowWrap: 'normal' } },
+} as const;
+
+/** An attribute value is one line of text, however it is displayed: pasted breaks become spaces. */
+const singleLine = (value: string) => value.replace(/[\r\n]+/g, ' ');
+
 const isVisualEditorActive = (): boolean =>
   Boolean(window.writer?.editor) && window.writer?.overmindState?.ui?.editorViewMode !== 'source';
 
@@ -1076,10 +1088,12 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
                     fullWidth
                     label={attr.name}
                     size="small"
-                    sx={{ flex: 1, minWidth: 0 }}
+                    {...WRAPPING_FIELD}
                     value={attrValue}
                     onBlur={() => commitDraft()}
-                    onChange={(event) => handleTextChange(attr.name, event.target.value)}
+                    onChange={(event) =>
+                      handleTextChange(attr.name, singleLine(event.target.value))
+                    }
                     onKeyDown={handleTextKeyDown}
                   />
                 )}
@@ -1131,9 +1145,9 @@ export const AttributesPanel = ({ visible = true }: { visible?: boolean }) => {
                   fullWidth
                   label="Value"
                   size="small"
-                  sx={{ flex: 1, minWidth: 0 }}
+                  {...WRAPPING_FIELD}
                   value={addAttrValue}
-                  onChange={(event) => setAddAttrValue(event.target.value)}
+                  onChange={(event) => setAddAttrValue(singleLine(event.target.value))}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && !isImeKeyboardEvent(event)) {
                       event.preventDefault();
