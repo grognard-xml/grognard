@@ -1471,3 +1471,7 @@ The last step of an import (and `finalize_body` run over a file already in the p
 - A File metadata or project metadata edit no longer rewrites unchanged fields or removes a `<publicationStmt>` paragraph or structured element.
 - The teiHeader order repair keeps comments.
 - New setting, off by default: **Tidy the TEI header when opening a file**. It adds `@ident` to recognised language names, wraps loose text in `<p>`, and puts the publisher first, adding an empty one if there is none. The only thing it removes is a completely empty `<p/>` in `<publicationStmt>`.
+
+### Wrap in the last tag from the keyboard
+
+- **⌘/** (Ctrl+/) in Visual mode wraps the selected text in the tag you last wrapped text in, with the same type, without opening the tag list. It only does so where the schema allows that tag, and says so otherwise.

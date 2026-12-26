@@ -6,6 +6,7 @@ import {
   DEFAULT_INSERT_TAG,
   matchesEditorLineBreak,
   matchesEditorRename,
+  matchesEditorRepeatWrap,
   matchesEditorTagPopup,
   matchesTagPopupOpen,
   matchesTagPopupPropagate,
@@ -14,6 +15,7 @@ import {
   matchesWalkModeTag,
 } from './keybindings';
 import { applyTagFromPopup, type TagCommandMode } from './tagCommand';
+import { repeatLastWrap, writeLastWrap } from './repeatWrap';
 import { insertLineBreak } from './tagInsert';
 import {
   applyQueueWalkStepAt,
@@ -380,6 +382,7 @@ export const useTagCommandController = () => {
     async (tag: NodeDetail) => {
       if (applyingRef.current || tag.invalid) return;
       if (mode === 'wrap') {
+        writeLastWrap(tag);
         const pluginForTag = pluginItems.find((item) => item.schemaTag === tag.name);
         if (pluginForTag) {
           applyPluginTagCommand(pluginForTag);
@@ -438,6 +441,7 @@ export const useTagCommandController = () => {
     }
 
     if (!selectedText) return;
+    writeLastWrap(tag);
     const { applied, skipped } = propagateTagInFile(selectedText, tag.name, sourceRangeRef.current);
     notifyApplyResult(
       { applied: applied > 0, tagName: tag.name },
@@ -499,6 +503,7 @@ export const useTagCommandController = () => {
       return;
     }
 
+    writeLastWrap(tag);
     closePopup();
     setWalkMode({
       matchCount: remaining,
@@ -714,6 +719,27 @@ export const useTagCommandController = () => {
     [applyHighlighted, applyPropagate, closePopup, visibleSuggestions],
   );
 
+  const repeatWrap = useCallback(async () => {
+    const result = await repeatLastWrap((tagName) => {
+      const plugin = pluginItems.find((item) => item.schemaTag === tagName);
+      if (plugin) void plugin.onClick();
+      return Boolean(plugin);
+    });
+    if ('reason' in result) {
+      const message =
+        result.reason === 'noSelection'
+          ? t('LWC.desktop.tagging.repeat_wrap_no_selection')
+          : result.reason === 'noLastTag'
+            ? t('LWC.desktop.tagging.repeat_wrap_no_tag')
+            : t('LWC.desktop.tagging.repeat_wrap_invalid', {
+                tag: 'tagName' in result ? result.tagName : '',
+              });
+      notifyViaSnackbar({ message, options: { variant: 'info' } });
+      return;
+    }
+    notifyApplyResult(result, undefined, 'wrap');
+  }, [notifyApplyResult, notifyViaSnackbar, pluginItems, t]);
+
   const handleEditorKeyDown = useCallback(
     (event: KeyboardEvent): boolean => {
       const visualActive = isVisualEditorActive();
@@ -759,6 +785,12 @@ export const useTagCommandController = () => {
         return false;
       }
 
+      if (matchesEditorRepeatWrap(event)) {
+        event.preventDefault();
+        void repeatWrap();
+        return true;
+      }
+
       if (matchesEditorRename(event)) {
         event.preventDefault();
         void openPopup('rename');
@@ -788,6 +820,7 @@ export const useTagCommandController = () => {
       notifyApplyResult,
       open,
       openPopup,
+      repeatWrap,
       skipWalkStep,
       walkMode,
     ],

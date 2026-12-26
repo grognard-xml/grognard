@@ -2637,6 +2637,16 @@ export const tinymceWrapperInit = function ({
       return;
     }
 
+    // Cmd+/ (Ctrl+/) wraps the selection in the last tag used; the desktop app handles it. It
+    // too must come before the modifier early-return.
+    if (hasCommandKey && !event.altKey && event.key === '/' && writer.isReadOnly !== true) {
+      if (window.__desktopTagging?.handleEditorKeyDown(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+
     if (tinymce.Env.os.isMacOS() ? event.metaKey : event.ctrlKey) return;
 
     //allow select all
