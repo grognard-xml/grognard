@@ -1454,6 +1454,11 @@ The last step of an import (and `finalize_body` run over a file already in the p
 
 - A value field in the Attributes panel now grows to show a long value, wrapping at spaces, so `#lem-a #lem-b` is readable in full. Enter still commits the value.
 
+### Merge and split from the keyboard
+
+- **⌘G** (Ctrl+G) joins the element at the cursor, or the selected tag, to the previous sibling of the same name, which keeps its attributes; those of the second are discarded. Whitespace and empty elements such as page breaks between them go inside; anything with text between them stops the merge.
+- **⌘⇧G** (Ctrl+Shift+G) splits at the cursor, like **⌘\\**, on keyboards where the backslash is awkward to reach.
+
 ### Fixed: switching to Source mode dropped `<encodingDesc>`
 
 - Switching from Visual to Source mode no longer removes `<encodingDesc>` from the header, so saving afterwards keeps `<classDecl>`, `<projectDesc>`, `<editorialDecl>` and the rest. Only the `<appInfo>` save stamp and `<charDecl>` used to come back. Visual-mode validation now checks `<encodingDesc>` too.

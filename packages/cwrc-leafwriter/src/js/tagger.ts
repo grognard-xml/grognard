@@ -614,6 +614,46 @@ class Tagger {
   }
 
   /**
+   * Join a tag to the sibling of the same name just before it, which keeps its own attributes.
+   * Only invisible things may lie between the two (whitespace, or empty elements such as a page
+   * break), and they end up inside the joined tag.
+   * @fires Writer#contentChanged
+   * @returns whether the two were joined
+   */
+  mergeWithPrevious(tag: Element): boolean {
+    const name = tag.getAttribute('_tag');
+    if (!name || tag.getAttribute('_entity')) return false;
+
+    const invisible = (node: Node) => !node.textContent?.replace(/[\s\uFEFF\u200B]/g, '');
+    const between: Node[] = [];
+    let previous = tag.previousSibling;
+    while (previous && !(isElement(previous) && previous.getAttribute('_tag') === name)) {
+      if (!invisible(previous)) return false;
+      between.unshift(previous);
+      previous = previous.previousSibling;
+    }
+    if (!previous || !isElement(previous) || previous.getAttribute('_entity')) return false;
+
+    this.writer.editor?.undoManager.add();
+
+    // Drop the placeholder a split leaves at the start of the second half.
+    const first = tag.firstChild;
+    if (first?.nodeType === Node.TEXT_NODE) {
+      (first as Text).data = (first as Text).data.replace(/^\uFEFF+/, '');
+    }
+
+    // Marks the join for the caret. Not offset 0 of a node: TinyMCE moves such a caret.
+    const join = tag.ownerDocument.createTextNode('\uFEFF');
+    previous.append(...between, join, ...Array.from(tag.childNodes));
+    tag.remove();
+    this.writer.editor?.selection.setCursorLocation(join, 1);
+
+    this.writer.editor?.undoManager.add();
+    this.writer.event('contentChanged').publish();
+    return true;
+  }
+
+  /**
    * It takes an array of tag ids, finds the first tag in the array, and merges all the tags in the
    * array into the first tag
    * @param {string[]} tagIds - The array of tag ids to merge.

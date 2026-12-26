@@ -2609,18 +2609,31 @@ export const tinymceWrapperInit = function ({
       }
     }
 
-    // Cmd+\ (Ctrl+\): cut the tag around the caret in two, as the context menu's Split Tag
-    // does. It must come before the modifier early-return below, or it would never run.
-    if (
-      event.code === 'Backslash' &&
-      (tinymce.Env.os.isMacOS() ? event.metaKey : event.ctrlKey) &&
-      !event.shiftKey &&
-      !event.altKey &&
-      writer.isReadOnly !== true
-    ) {
+    // Cmd+\ or Cmd+Shift+G (Ctrl on Windows and Linux): cut the tag around the caret in two, as
+    // the context menu's Split Tag does. Cmd+G joins the tag to the one of the same name before
+    // it. Both must come before the modifier early-return below, or they would never run.
+    const hasCommandKey = tinymce.Env.os.isMacOS() ? event.metaKey : event.ctrlKey;
+    const isG = event.key.toLowerCase() === 'g';
+    const isSplit =
+      (event.code === 'Backslash' && !event.shiftKey) || (isG && event.shiftKey === true);
+    const isMerge = isG && !event.shiftKey;
+    if (hasCommandKey && !event.altKey && (isSplit || isMerge) && writer.isReadOnly !== true) {
       event.preventDefault();
       event.stopPropagation();
-      writer.tagger.splitTag();
+      if (isSplit) {
+        writer.tagger.splitTag();
+        return;
+      }
+      // A whole selected tag, or else the innermost one around the caret.
+      const body = writer.editor.getBody();
+      const range = writer.editor.selection.getRng();
+      const tag =
+        selectedTag(range, body, isTagOrCombinedEl) ??
+        enclosingTag(range.startContainer, body, isTagOrCombinedEl);
+      if (tag) {
+        clearTagBoundaryState();
+        writer.tagger.mergeWithPrevious(tag);
+      }
       return;
     }
 

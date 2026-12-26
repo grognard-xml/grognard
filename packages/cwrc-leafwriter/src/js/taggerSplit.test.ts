@@ -3,7 +3,7 @@ import Tagger from './tagger';
 const setup = (html: string, offset: number) => {
   document.body.innerHTML = `<div id="body">${html}</div>`;
   const body = document.getElementById('body')!;
-  const text = document.getElementById('dom_s')!.firstChild as Text;
+  const text = (document.getElementById('dom_s')?.firstChild ?? body) as Node;
   const rng = document.createRange();
   rng.setStart(text, offset);
   rng.collapse(true);
@@ -114,5 +114,52 @@ describe('Tagger.splitTag', () => {
     const [location, offset] = writer.editor.selection.setCursorLocation.mock.calls.at(-1);
     expect(location.parentNode).toBe(segs[1]);
     expect(offset).toBe(1);
+  });
+});
+
+describe('Tagger.mergeWithPrevious', () => {
+  const seg = (id: string, inner: string) =>
+    `<span _tag="seg" id="${id}" _attributes='{"n":"${id}"}'>${inner}</span>`;
+  const merge = (html: string) => {
+    const { body, writer } = setup(html, 0);
+    const merged = writer.tagger.mergeWithPrevious(body.querySelector('#dom_t')!);
+    return { body, writer, merged };
+  };
+  const text = (el: Element) => el.textContent!.replace(/\uFEFF/g, '');
+
+  it('moves the content into the previous tag, keeping its attributes and the caret at the join', () => {
+    const { body, writer, merged } = merge(seg('dom_s', 'abc') + seg('dom_t', '\uFEFFdef'));
+
+    expect(merged).toBe(true);
+    expect(body.children).toHaveLength(1);
+    expect(body.firstElementChild!.id).toBe('dom_s');
+    expect(text(body.firstElementChild!)).toBe('abcdef');
+    const [location, offset] = writer.editor.selection.setCursorLocation.mock.calls.at(-1);
+    expect(location.parentNode).toBe(body.firstElementChild);
+    expect(offset).toBe(1);
+    expect(location.nextSibling.textContent).toBe('def');
+  });
+
+  it('takes a page break lying between the two inside', () => {
+    const pb = '<span _tag="pb" id="dom_p"></span>';
+    const { body, merged } = merge(`${seg('dom_s', 'abc')} ${pb}${seg('dom_t', 'def')}`);
+
+    expect(merged).toBe(true);
+    expect(body.children).toHaveLength(1);
+    expect(body.querySelector('#dom_s > #dom_p')).not.toBeNull();
+  });
+
+  it.each([
+    ['text lies between', `${seg('dom_s', 'abc')}x${seg('dom_t', 'def')}`],
+    ['there is no previous one', seg('dom_t', 'def')],
+    [
+      'the previous tag has another name',
+      `<span _tag="note" id="dom_s">abc</span>${seg('dom_t', 'def')}`,
+    ],
+  ])('does nothing when %s', (_, html) => {
+    const { body, merged } = merge(html);
+
+    expect(merged).toBe(false);
+    expect(body.querySelector('#dom_t')).not.toBeNull();
   });
 });
