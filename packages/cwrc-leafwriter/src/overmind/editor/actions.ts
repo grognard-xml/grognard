@@ -30,6 +30,7 @@ const SHOW_NOTES_KEY = 'showNotes';
 const SHOW_RAW_XML_PANEL_KEY = 'showRawXmlPanel';
 const STRIP_CJK_WHITESPACE_KEY = 'stripCjkWhitespace';
 const TEXT_LOCKED_KEY = 'textLocked';
+const TIDY_TEI_HEADER_KEY = 'tidyTeiHeader';
 const VALIDATE_XML_ON_REPLACE_KEY = 'validateXmlOnReplace';
 const ENABLE_XML_EDITING_KEY = 'enableXmlEditing';
 const ENABLE_MULTI_FILE_AUTOMATION_KEY = 'enableMultiFileAutomation';
@@ -178,6 +179,9 @@ export const applyInitialSettings = ({ state, actions, effects }: Context) => {
 
   const storedStripCjk = effects.editor.api.getFromLocalStorage<boolean>(STRIP_CJK_WHITESPACE_KEY);
   if (storedStripCjk !== null) state.editor.stripCjkWhitespace = storedStripCjk;
+
+  const storedTidyHeader = effects.editor.api.getFromLocalStorage<boolean>(TIDY_TEI_HEADER_KEY);
+  if (storedTidyHeader !== null) state.editor.tidyTeiHeader = storedTidyHeader;
 
   const storedTextLocked = effects.editor.api.getFromLocalStorage<boolean>(TEXT_LOCKED_KEY);
   if (storedTextLocked !== null) {
@@ -366,6 +370,11 @@ export const setStripCjkWhitespace = ({ state, effects }: Context, value: boolea
       if (xml) window.writer?.loadDocumentXML(xml);
     });
   }
+};
+
+export const setTidyTeiHeader = ({ state, effects }: Context, value: boolean) => {
+  state.editor.tidyTeiHeader = value;
+  effects.editor.api.saveToLocalStorage<boolean>(TIDY_TEI_HEADER_KEY, value);
 };
 
 export const setValidateXmlOnReplace = ({ state, effects }: Context, value: boolean) => {

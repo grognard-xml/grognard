@@ -4,9 +4,10 @@ import {
   mergeEditorBodyWithStoredHeader,
   mergeStoredHeaderForValidation,
   readHeaderPathValues,
-  normalizeTeiHeaderLanguageElements,
   stripTeiHeaderForVisualEditor,
+  tidyTeiHeader,
 } from './teiHeaderXml';
+import { stampContentBeforeSave } from './revisionDescXml';
 
 const skeleton = `<?xml version="1.0" encoding="UTF-8"?>
 <TEI xmlns="http://www.tei-c.org/ns/1.0">
@@ -23,6 +24,31 @@ const skeleton = `<?xml version="1.0" encoding="UTF-8"?>
   </body>
 </text>
 </TEI>`;
+
+const withEncodingDesc = skeleton.replace(
+  '</fileDesc>',
+  `</fileDesc>
+  <encodingDesc>
+    <projectDesc><p>Project</p></projectDesc>
+    <editorialDecl><p>Policy</p></editorialDecl>
+    <classDecl>
+      <taxonomy xml:id="genres">
+        <category xml:id="history"><catDesc>History</catDesc>
+          <category xml:id="annals"><catDesc>Annals</catDesc></category>
+        </category>
+      </taxonomy>
+    </classDecl>
+    <charDecl><char xml:id="g1"/></charDecl>
+  </encodingDesc>
+  <profileDesc><langUsage><language ident="lzh"/></langUsage></profileDesc>`,
+);
+
+const encodingDescOf = (xml: string) =>
+  new XMLSerializer().serializeToString(
+    new DOMParser()
+      .parseFromString(xml, 'application/xml')
+      .getElementsByTagName('encodingDesc')[0]!,
+  );
 
 describe('stripTeiHeaderForVisualEditor', () => {
   test('removes teiHeader but keeps text body', () => {
@@ -62,16 +88,59 @@ describe('mergeStoredHeaderForValidation', () => {
     expect(mergeStoredHeaderForValidation(malformed, skeleton)).toBe(malformed);
   });
 
-  test('strips encodingDesc from merged validation xml', () => {
-    const withEncoding = skeleton.replace(
-      '</fileDesc>',
-      '</fileDesc><encodingDesc><appInfo><application ident="grognard"><label>App</label></application></appInfo></encodingDesc>',
+  test('keeps encodingDesc, so the Source buffer matches the file', () => {
+    const merged = mergeStoredHeaderForValidation(
+      stripTeiHeaderForVisualEditor(withEncodingDesc),
+      withEncodingDesc,
     );
-    const editorOnly = stripTeiHeaderForVisualEditor(withEncoding);
-    const merged = mergeStoredHeaderForValidation(editorOnly, withEncoding);
-    expect(merged).toContain('<teiHeader');
-    expect(merged).not.toContain('<encodingDesc');
-    expect(merged).toContain('Body text');
+    expect(encodingDescOf(merged)).toBe(encodingDescOf(withEncodingDesc));
+  });
+
+  test('leaves publicationStmt and language as they are in the file', () => {
+    const header = `<publicationStmt><publisher>P</publisher><date>2026</date><distributor>D</distributor><p>Note</p></publicationStmt>`;
+    const stored = skeleton
+      .replace('<publicationStmt><publisher/></publicationStmt>', header)
+      .replace(
+        '</fileDesc>',
+        '</fileDesc><profileDesc><langUsage><language>Classical Chinese</language></langUsage></profileDesc>',
+      );
+    const merged = mergeStoredHeaderForValidation(stripTeiHeaderForVisualEditor(stored), stored);
+    expect(merged).toContain(header);
+    expect(merged).toContain('<language>Classical Chinese</language>');
+  });
+});
+
+describe('Visual and Source round trip', () => {
+  test('keeps every header element through a mode switch, back again, and a save', async () => {
+    // Visual → Source: the merged document becomes the Source buffer.
+    const sourceBuffer = mergeStoredHeaderForValidation(
+      stripTeiHeaderForVisualEditor(withEncodingDesc),
+      withEncodingDesc,
+    ).replace('Body text', 'Edited in source');
+
+    // Source → Visual: the buffer becomes the stored snapshot, the body is reloaded.
+    const visual = stripTeiHeaderForVisualEditor(sourceBuffer);
+
+    // Save from Visual mode, including the save stamp.
+    const saved = await stampContentBeforeSave(
+      mergeEditorBodyWithStoredHeader(visual, sourceBuffer),
+      'teiAll',
+    );
+
+    const doc = new DOMParser().parseFromString(saved, 'application/xml');
+    const ids = (tag: string) =>
+      Array.from(doc.getElementsByTagName(tag)).map((el) => el.getAttribute('xml:id'));
+    expect(ids('classDecl')).toHaveLength(1);
+    expect(ids('taxonomy')).toEqual(['genres']);
+    expect(ids('category')).toEqual(['history', 'annals']);
+    expect(saved).toContain('<catDesc>Annals</catDesc>');
+    expect(saved).toContain('<projectDesc><p>Project</p></projectDesc>');
+    expect(saved).toContain('<editorialDecl><p>Policy</p></editorialDecl>');
+    expect(saved).toContain('<charDecl>');
+    expect(saved).toContain('<appInfo>');
+    expect(saved).toContain('<title>Untitled</title>');
+    expect(saved).toContain('<language ident="lzh"/>');
+    expect(saved).toContain('Edited in source');
   });
 });
 
@@ -85,16 +154,6 @@ describe('language metadata path', () => {
 
     const values = readHeaderPathValues(updated, ['profileDesc/langUsage/language']);
     expect(values['profileDesc/langUsage/language']).toBe('eng');
-  });
-
-  test('migrates legacy language text content to ident attribute', () => {
-    const legacy = skeleton.replace(
-      '</fileDesc>',
-      '</fileDesc><profileDesc><langUsage><language>English</language></langUsage></profileDesc>',
-    );
-    const fixed = normalizeTeiHeaderLanguageElements(legacy);
-    expect(fixed).toContain('ident="eng"');
-    expect(fixed).not.toMatch(/<language[^>]*>English<\/language>/);
   });
 });
 
@@ -113,16 +172,6 @@ describe('inspectHeaderLooseText', () => {
 });
 
 describe('sourceDesc paragraph normalization', () => {
-  test('migrates loose text in sourceDesc into a paragraph', () => {
-    const legacy = skeleton.replace(
-      '<sourceDesc><p/></sourceDesc>',
-      '<sourceDesc>Born digital</sourceDesc>',
-    );
-    const fixed = normalizeTeiHeaderLanguageElements(legacy);
-    expect(fixed).toContain('<sourceDesc><p>Born digital</p></sourceDesc>');
-    expect(inspectHeaderLooseText(fixed).sourceDesc).toBe(false);
-  });
-
   test('keeps an empty paragraph when sourceDesc/p is cleared', () => {
     const updated = applyHeaderPathUpdates(skeleton, [
       { path: 'titleStmt/title', value: 'Chapter One' },
@@ -135,7 +184,7 @@ describe('sourceDesc paragraph normalization', () => {
 });
 
 describe('publicationStmt normalization', () => {
-  test('removes placeholder paragraph and orders structured publication metadata', () => {
+  test('removes the placeholder paragraph and places new elements in the usual order', () => {
     const updated = applyHeaderPathUpdates(skeleton, [
       { path: 'publicationStmt/availability/licence', value: 'CC BY' },
       { path: 'publicationStmt/distributor', value: 'CNRS' },
@@ -155,5 +204,60 @@ describe('publicationStmt normalization', () => {
     expect(updated).toContain('<publisher/>');
     expect(updated).toContain('<availability><licence>CC BY</licence></availability>');
     expect(updated).not.toContain('<publicationStmt><p/>');
+  });
+});
+
+describe('metadata edits lose nothing', () => {
+  const rich = skeleton.replace(
+    '<publicationStmt><publisher/></publicationStmt>',
+    '<publicationStmt><publisher>P</publisher><availability><licence target="x">CC <ref target="y">BY</ref></licence></availability><p>Note</p></publicationStmt>',
+  );
+
+  test('writing back an unchanged field leaves its markup alone', () => {
+    const path = 'publicationStmt/availability/licence';
+    const value = readHeaderPathValues(rich, [path])[path]!;
+    expect(applyHeaderPathUpdates(rich, [{ path, value }])).toBe(rich);
+  });
+
+  test('a publicationStmt edit keeps a paragraph that has content', () => {
+    const updated = applyHeaderPathUpdates(rich, [
+      { path: 'publicationStmt/distributor', value: 'D' },
+    ]);
+    expect(updated).toContain('<publisher>P</publisher><distributor>D</distributor>');
+    expect(updated).toContain('<p>Note</p>');
+  });
+});
+
+describe('tidyTeiHeader', () => {
+  test('adds and reorders without removing anything', () => {
+    const messy = skeleton
+      .replace(
+        '<publicationStmt><publisher/></publicationStmt>',
+        '<publicationStmt><p/><date>2026</date><publisher>P</publisher><p>Note</p></publicationStmt>',
+      )
+      .replace('<sourceDesc><p/></sourceDesc>', '<sourceDesc>Born digital</sourceDesc>')
+      .replace(
+        '</fileDesc>',
+        '</fileDesc><profileDesc><langUsage><language>English</language><language>Classical Chinese</language></langUsage></profileDesc>',
+      );
+    const tidied = tidyTeiHeader(messy);
+    expect(tidied).toContain(
+      '<publicationStmt><publisher>P</publisher><date>2026</date><p>Note</p></publicationStmt>',
+    );
+    expect(tidied).toContain('<sourceDesc><p>Born digital</p></sourceDesc>');
+    expect(tidied).toContain('<language ident="eng">English</language>');
+    expect(tidied).toContain('<language>Classical Chinese</language>');
+  });
+
+  test('keeps a paragraph that holds only a comment', () => {
+    const commented = skeleton.replace(
+      '<publicationStmt><publisher/></publicationStmt>',
+      '<publicationStmt><publisher>P</publisher><p><!-- check licence --></p></publicationStmt>',
+    );
+    expect(tidyTeiHeader(commented)).toBe(commented);
+  });
+
+  test('returns a tidy file unchanged', () => {
+    expect(tidyTeiHeader(skeleton)).toBe(skeleton);
   });
 });

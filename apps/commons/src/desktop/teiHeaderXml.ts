@@ -89,7 +89,7 @@ export const ensurePath = (root: Element, parts: string[]): Element => {
     let child = findDirectChild(current, part);
     if (!child) {
       child = root.ownerDocument!.createElementNS(TEI_NS, part);
-      current.appendChild(child);
+      appendHeaderChild(current, child);
     }
     current = child;
   }
@@ -129,7 +129,7 @@ export const setHeaderPathValue = (header: Element, teiPath: string, value: stri
   let node = parent.getElementsByTagNameNS(TEI_NS, leaf)[0] ?? parent.getElementsByTagName(leaf)[0];
   if (!node) {
     node = header.ownerDocument!.createElementNS(TEI_NS, leaf);
-    parent.appendChild(node);
+    appendHeaderChild(parent, node);
   }
 
   const attrName = HEADER_ATTRIBUTE_PATHS[teiPath];
@@ -141,7 +141,7 @@ export const setHeaderPathValue = (header: Element, teiPath: string, value: stri
     } else {
       node.removeAttribute(attrName);
     }
-    node.textContent = '';
+    if (normalizeLanguageIdent(node.textContent ?? '') !== attrValue) node.textContent = '';
     return;
   }
 
@@ -152,136 +152,96 @@ const PUBLICATION_STMT_AGENCY_ORDER = ['publisher', 'distributor', 'authority'];
 const PUBLICATION_STMT_DETAIL_ORDER = ['address', 'date', 'pubPlace', 'idno', 'availability'];
 const PUBLICATION_STMT_ORDER = [...PUBLICATION_STMT_AGENCY_ORDER, ...PUBLICATION_STMT_DETAIL_ORDER];
 
-const getPublicationStmtSortIndex = (element: Element): number => {
-  const index = PUBLICATION_STMT_ORDER.indexOf(element.localName);
-  return index === -1 ? PUBLICATION_STMT_ORDER.length : index;
-};
-
-export const normalizeLanguageElementsInHeader = (header: Element) => {
-  const languages = [
-    ...header.getElementsByTagNameNS(TEI_NS, 'language'),
-    ...header.getElementsByTagName('language'),
-  ];
-
-  for (const lang of languages) {
-    const text = lang.textContent?.trim() ?? '';
-    const ident = lang.getAttribute('ident');
-    if (!text || ident) continue;
-    lang.setAttribute('ident', normalizeLanguageIdent(text));
-    lang.textContent = '';
-  }
-};
-
 const isPublicationStmtAgency = (localName: string): boolean =>
   PUBLICATION_STMT_AGENCY_ORDER.includes(localName);
 
-const isPublicationStmtDetail = (localName: string): boolean =>
-  PUBLICATION_STMT_DETAIL_ORDER.includes(localName);
-
-const ensurePublicationStmtAgency = (publicationStmt: Element) => {
-  const children = Array.from(publicationStmt.children);
-  const hasAgency = children.some((child) => isPublicationStmtAgency(child.localName));
-  const hasDetail = children.some((child) => isPublicationStmtDetail(child.localName));
-  if (hasDetail && !hasAgency) {
-    publicationStmt.insertBefore(
-      publicationStmt.ownerDocument!.createElementNS(TEI_NS, 'publisher'),
-      publicationStmt.firstChild,
-    );
-  }
+/** A new publicationStmt child goes in its usual place; existing children are not moved. */
+const appendHeaderChild = (parent: Element, child: Element) => {
+  const index = PUBLICATION_STMT_ORDER.indexOf(child.localName);
+  const next =
+    parent.localName === 'publicationStmt' && index !== -1
+      ? Array.from(parent.children).find(
+          (sibling) => PUBLICATION_STMT_ORDER.indexOf(sibling.localName) > index,
+        )
+      : undefined;
+  parent.insertBefore(child, next ?? null);
 };
 
-const normalizePublicationStmtChildren = (publicationStmt: Element) => {
-  const elementChildren = Array.from(publicationStmt.children);
-  const paragraphs = elementChildren.filter((child) => child.localName === 'p');
-  const structured = elementChildren.filter((child) => child.localName !== 'p');
-  const hasParagraphContent = paragraphs.some((child) => (child.textContent ?? '').trim());
+const teiChild = (header: Element, localName: string): Element | null =>
+  header.getElementsByTagNameNS(TEI_NS, localName)[0] ??
+  header.getElementsByTagName(localName)[0] ??
+  null;
 
-  if (hasParagraphContent) {
-    for (const child of structured) {
-      publicationStmt.removeChild(child);
-    }
-    return;
-  }
-
-  for (const child of paragraphs) {
-    publicationStmt.removeChild(child);
-  }
-
-  ensurePublicationStmtAgency(publicationStmt);
-
-  const orderedChildren = Array.from(publicationStmt.children).sort(
-    (a, b) => getPublicationStmtSortIndex(a) - getPublicationStmtSortIndex(b),
+/** No attributes and nothing inside but white space: a comment counts as content. */
+const isBlank = (element: Element): boolean =>
+  element.attributes.length === 0 &&
+  Array.from(element.childNodes).every(
+    (node) => node.nodeType === Node.TEXT_NODE && !(node.textContent ?? '').trim(),
   );
 
-  for (const child of orderedChildren) {
-    publicationStmt.appendChild(child);
+/** Wrap loose text in a `<p>`. Only when there are no element children: a `<p>` cannot sit
+ * beside structured content. */
+const wrapLooseText = (container: Element) => {
+  if (container.children.length > 0 || !(container.textContent ?? '').trim()) return;
+  const paragraph = container.ownerDocument!.createElementNS(TEI_NS, 'p');
+  while (container.firstChild) paragraph.appendChild(container.firstChild);
+  container.appendChild(paragraph);
+};
+
+/** Keep publicationStmt valid: drop blank `<p/>` placeholders beside structured content, and put
+ * a publisher, distributor or authority first. Nothing with content or attributes is removed. */
+const tidyPublicationStmt = (publicationStmt: Element) => {
+  const children = Array.from(publicationStmt.children);
+  const structured = children.filter((child) => child.localName !== 'p');
+  if (structured.length === 0) return;
+
+  for (const child of children) {
+    if (child.localName === 'p' && isBlank(child)) publicationStmt.removeChild(child);
+  }
+
+  const first = publicationStmt.firstElementChild!;
+  if (first.localName === 'p' || isPublicationStmtAgency(first.localName)) return;
+
+  const agencies = structured.filter((child) => isPublicationStmtAgency(child.localName));
+  // With several agencies, each owns the details after it: leave that order alone.
+  if (agencies.length > 1) return;
+  publicationStmt.insertBefore(
+    agencies[0] ?? publicationStmt.ownerDocument!.createElementNS(TEI_NS, 'publisher'),
+    first,
+  );
+};
+
+/** Add `@ident` to a `<language>` whose text names a language we know. The text stays. */
+const addLanguageIdents = (header: Element) => {
+  for (const language of Array.from(header.getElementsByTagName('*'))) {
+    if (language.localName !== 'language' || language.getAttribute('ident')) continue;
+    const ident = LANGUAGE_NAME_TO_IDENT[(language.textContent ?? '').trim().toLowerCase()];
+    if (ident) language.setAttribute('ident', ident);
   }
 };
 
-/** TEI sourceDesc/publicationStmt cannot contain raw text — wrap in <p> and keep a valid empty <p/>. */
-export const normalizeParagraphContainersInHeader = (header: Element) => {
-  for (const name of ['sourceDesc', 'publicationStmt'] as const) {
-    const container =
-      header.getElementsByTagNameNS(TEI_NS, name)[0] ?? header.getElementsByTagName(name)[0];
-    if (!container) continue;
-
-    const looseParts: string[] = [];
-    const textNodesToRemove: Node[] = [];
-    for (const child of Array.from(container.childNodes)) {
-      if (child.nodeType === Node.TEXT_NODE) {
-        const text = child.textContent?.trim();
-        if (text) looseParts.push(text);
-        textNodesToRemove.push(child);
-      }
-    }
-    for (const node of textNodesToRemove) {
-      container.removeChild(node);
-    }
-
-    const hasStructuredPublicationChild =
-      name === 'publicationStmt' &&
-      Array.from(container.children).some((child) => isPublicationStmtAgency(child.localName));
-
-    if (looseParts.length > 0 && !hasStructuredPublicationChild) {
-      let paragraph =
-        container.getElementsByTagNameNS(TEI_NS, 'p')[0] ?? container.getElementsByTagName('p')[0];
-      if (!paragraph) {
-        paragraph = header.ownerDocument!.createElementNS(TEI_NS, 'p');
-        container.appendChild(paragraph);
-      }
-      const existing = paragraph.textContent?.trim() ?? '';
-      paragraph.textContent = [existing, ...looseParts].filter(Boolean).join(' ').trim();
-    }
-
-    if (name === 'publicationStmt') {
-      normalizePublicationStmtChildren(container);
-    }
-
-    const hasElementChild = Array.from(container.childNodes).some(
-      (node) => node.nodeType === Node.ELEMENT_NODE,
-    );
-    if (!hasElementChild) {
-      const placeholder = name === 'publicationStmt' ? 'publisher' : 'p';
-      container.appendChild(header.ownerDocument!.createElementNS(TEI_NS, placeholder));
-    }
-  }
-};
-
-export const normalizeTeiHeaderElementsInHeader = (header: Element) => {
-  normalizeLanguageElementsInHeader(header);
-  normalizeParagraphContainersInHeader(header);
-};
-
-export const normalizeTeiHeaderLanguageElements = (xml: string): string => {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(xml, 'application/xml');
+/**
+ * The optional header tidying (Settings, off by default). It adds and reorders, and never
+ * removes anything that has content or attributes. Returns `xml` itself when nothing changes.
+ */
+export const tidyTeiHeader = (xml: string): string => {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror')) return xml;
 
   const header = findTeiHeader(doc);
   if (!header) return xml;
 
-  normalizeTeiHeaderElementsInHeader(header);
-  return new XMLSerializer().serializeToString(doc);
+  const before = new XMLSerializer().serializeToString(doc);
+  addLanguageIdents(header);
+  for (const name of ['sourceDesc', 'publicationStmt']) {
+    const container = teiChild(header, name);
+    if (container) wrapLooseText(container);
+  }
+  const publicationStmt = teiChild(header, 'publicationStmt');
+  if (publicationStmt) tidyPublicationStmt(publicationStmt);
+
+  const after = new XMLSerializer().serializeToString(doc);
+  return after === before ? xml : after;
 };
 
 export const clearHeaderPath = (header: Element, teiPath: string) => {
@@ -312,29 +272,37 @@ export const applyHeaderPathUpdates = (
   const header = findTeiHeader(doc);
   if (!header) return xml;
 
-  const skipPaths = options?.skipPaths;
+  const edits = [
+    ...updates.map(({ path, value }) => ({ path, value: value.trim() })),
+    ...(options?.clearPaths ?? []).map((path) => ({ path, value: '' })),
+  ].filter(({ path, value }) => {
+    if (options?.skipPaths?.has(path)) return false;
+    // An unchanged field is left alone: rewriting it would flatten any markup inside it.
+    const next = HEADER_ATTRIBUTE_PATHS[path] ? normalizeLanguageIdent(value) : value;
+    return getHeaderPathValue(header, path).trim() !== next;
+  });
+  if (edits.length === 0) return xml;
 
-  for (const { path, value } of updates) {
-    if (skipPaths?.has(path)) continue;
-    if (value.trim()) {
-      setHeaderPathValue(header, path, value.trim());
-    } else if (TEI_PARAGRAPH_PATHS.has(path)) {
-      setHeaderPathValue(header, path, '');
+  for (const { path, value } of edits) {
+    if (value || TEI_PARAGRAPH_PATHS.has(path)) {
+      setHeaderPathValue(header, path, value);
     } else {
       clearHeaderPath(header, path);
     }
   }
 
-  for (const path of options?.clearPaths ?? []) {
-    if (skipPaths?.has(path)) continue;
-    if (TEI_PARAGRAPH_PATHS.has(path)) {
-      setHeaderPathValue(header, path, '');
-    } else {
-      clearHeaderPath(header, path);
+  const touched = (name: string) => edits.some(({ path }) => path.startsWith(`${name}/`));
+  const publicationStmt = teiChild(header, 'publicationStmt');
+  if (publicationStmt && touched('publicationStmt')) {
+    tidyPublicationStmt(publicationStmt);
+    if (!publicationStmt.firstElementChild) {
+      publicationStmt.appendChild(doc.createElementNS(TEI_NS, 'publisher'));
     }
   }
-
-  normalizeTeiHeaderElementsInHeader(header);
+  const sourceDesc = teiChild(header, 'sourceDesc');
+  if (sourceDesc && touched('sourceDesc') && !sourceDesc.firstElementChild) {
+    sourceDesc.appendChild(doc.createElementNS(TEI_NS, 'p'));
+  }
 
   return new XMLSerializer().serializeToString(doc);
 };
@@ -417,26 +385,6 @@ export const stripTeiHeaderForVisualEditor = (xml: string): string => {
   return new XMLSerializer().serializeToString(doc);
 };
 
-/** Remove encodingDesc from teiHeader (save stamp is not edited in WYSIWYG). */
-export const stripEncodingDescFromHeader = (xml: string): string => {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(xml, 'application/xml');
-  if (doc.querySelector('parsererror')) return xml;
-
-  const header = findTeiHeader(doc);
-  if (!header) return xml;
-
-  const encodingDesc =
-    header.getElementsByTagNameNS(TEI_NS, 'encodingDesc')[0] ??
-    header.getElementsByTagName('encodingDesc')[0];
-  encodingDesc?.parentNode?.removeChild(encodingDesc);
-
-  return new XMLSerializer().serializeToString(doc);
-};
-
-/** @deprecated Use stripTeiHeaderForVisualEditor */
-export const stripEncodingDescFromTeiXml = stripEncodingDescFromHeader;
-
 /** Merge WYSIWYG body edits with the stored file header (metadata + revision stamp). */
 export const mergeEditorBodyWithStoredHeader = (editorXml: string, storedXml: string): string => {
   const parser = new DOMParser();
@@ -461,11 +409,10 @@ export const mergeEditorBodyWithStoredHeader = (editorXml: string, storedXml: st
   return new XMLSerializer().serializeToString(storedDoc);
 };
 
-/** Reattach stored file header so Visual-mode RelaxNG validation matches the on-disk document.
- * Source mode must not use this — validate the Monaco buffer as-is. */
+/** Reattach the stored file header to body-only editor XML, for Visual-mode RelaxNG validation
+ * and for the Source buffer. The buffer can be saved back to the file, so no header element may be
+ * dropped or rewritten here. Source-mode validation must not use this — validate the Monaco buffer as-is. */
 export const mergeStoredHeaderForValidation = (editorXml: string, storedXml: string): string => {
   if (!storedXml || !/<teiHeader[\s>]/i.test(storedXml)) return editorXml;
-  const editorBody = stripTeiHeaderForVisualEditor(editorXml);
-  const merged = mergeEditorBodyWithStoredHeader(editorBody, storedXml);
-  return normalizeTeiHeaderLanguageElements(stripEncodingDescFromHeader(merged));
+  return mergeEditorBodyWithStoredHeader(stripTeiHeaderForVisualEditor(editorXml), storedXml);
 };

@@ -192,6 +192,7 @@
       "editor": {
         "Strip East Asian whitespace": "Remove spaces between East Asian characters",
         "strip_east_asian_whitespace": "Remove spaces between East Asian characters",
+        "tidy_tei_header": "Tidy the TEI header when opening a file (nothing is removed)",
         "Show Raw XML panel": "Show Raw XML panel",
         "asian font": "Asian font",
         "asian_font": "Asian font",

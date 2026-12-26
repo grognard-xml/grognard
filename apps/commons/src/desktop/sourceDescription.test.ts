@@ -180,6 +180,63 @@ describe('applySourceDescriptionToXml', () => {
     expect(xml.indexOf('<title>Les Misérables</title>')).toBeLessThan(xml.indexOf('Victor Hugo'));
   });
 
+  describe('keeps what the panel does not model', () => {
+    const rich = skeleton.replace(
+      /<titleStmt>[\s\S]*<\/sourceDesc>/,
+      `<titleStmt><title xml:id="t1">A <hi>marked</hi> title</title><author xml:id="a1" role="compiler"><persName>Ban Gu</persName></author></titleStmt>
+    <publicationStmt><publisher/></publicationStmt>
+    <sourceDesc><biblStruct><analytic><title>Chapter</title></analytic><monogr><author>Ban Gu</author><title level="m">Han shu</title><respStmt><resp>ed</resp><name>Yan</name></respStmt><imprint><pubPlace>Beijing</pubPlace><publisher>Zhonghua</publisher><date when="1962">1962</date><biblScope unit="vol">3</biblScope></imprint></monogr><series><title>S</title></series><idno type="ISBN">123</idno></biblStruct><listWit><witness xml:id="w">W</witness></listWit></sourceDesc>`,
+    );
+
+    test('writing back unchanged values returns the file as it was', () => {
+      expect(applySourceDescriptionToXml(rich, readSourceDescriptionFromXml(rich))).toBe(rich);
+    });
+
+    test('changing one field changes only that field', () => {
+      const data = { ...readSourceDescriptionFromXml(rich), editionDate: '1975' };
+      expect(applySourceDescriptionToXml(rich, data)).toBe(
+        // jsdom's XMLSerializer drops the XML declaration.
+        rich
+          .replace(/^<\?xml[^>]*>\n/, '')
+          .replace('<date when="1962">1962</date>', '<date when="1975">1975</date>'),
+      );
+    });
+
+    test("a new document title does not overwrite the printed book's own title", () => {
+      const xml = applySourceDescriptionToXml(rich, {
+        ...readSourceDescriptionFromXml(rich),
+        title: 'Book of Han',
+      });
+      expect(xml).toContain('<title xml:id="t1">Book of Han</title>');
+      expect(xml).toContain('<title level="m">Han shu</title>');
+    });
+
+    test('linking an author keeps its id, role and markup', () => {
+      const read = readSourceDescriptionFromXml(rich);
+      const xml = applySourceDescriptionToXml(rich, {
+        ...read,
+        authors: [{ name: 'Ban Gu', key: 'person-000001' }],
+      });
+      expect(xml).toContain(
+        '<author xml:id="a1" role="compiler" key="person-000001"><persName>Ban Gu</persName></author>',
+      );
+      expect(xml).toContain('<author key="person-000001">Ban Gu</author>');
+      expect(xml).toContain('<idno type="ISBN">123</idno>');
+    });
+
+    test('paragraphs move into notes with their markup when a biblStruct is created', () => {
+      const legacy = skeleton.replace(
+        '<sourceDesc><p/>',
+        '<sourceDesc><p>From <ref target="x">this scan</ref></p><p>Second</p>',
+      );
+      const xml = applySourceDescriptionToXml(legacy, {
+        ...readSourceDescriptionFromXml(legacy),
+        edition: '2nd',
+      });
+      expect(xml).toContain('<note>From <ref target="x">this scan</ref></note><note>Second</note>');
+    });
+  });
+
   test('leaves non-TEI XML untouched', () => {
     const other = '<root><child/></root>';
     expect(applySourceDescriptionToXml(other, fullData())).toBe(other);

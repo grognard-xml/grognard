@@ -192,6 +192,7 @@
       "editor": {
         "Strip East Asian whitespace": "東アジア文字間の空白を削除",
         "strip_east_asian_whitespace": "東アジア文字間の空白を削除",
+        "tidy_tei_header": "ファイルを開くときに TEI ヘッダーを整える（何も削除しません）",
         "Show Raw XML panel": "Raw XML パネルを表示",
         "asian font": "東アジア言語のフォント",
         "asian_font": "東アジア言語のフォント",

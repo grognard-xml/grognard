@@ -40,8 +40,8 @@ import type { SettingsDialogProps, SettingsTabId } from './types';
 
 export const SettingsDialog = ({ onClose, open = false, initialTab }: SettingsDialogProps) => {
   const { isReadonly, settings } = useAppState().editor;
-  const { stripCjkWhitespace } = useAppState().editor;
-  const { setStripCjkWhitespace } = useActions().editor;
+  const { stripCjkWhitespace, tidyTeiHeader } = useAppState().editor;
+  const { setStripCjkWhitespace, setTidyTeiHeader } = useActions().editor;
   const { t } = useTranslation();
   const validity = useRequiredFieldsValidity();
   const [closeAttempted, setCloseAttempted] = useState(false);
@@ -274,6 +274,15 @@ export const SettingsDialog = ({ onClose, open = false, initialTab }: SettingsDi
                             type="toggle"
                             value={stripCjkWhitespace}
                           />
+                          {isDesktop && (
+                            <Toggler
+                              icon="translate"
+                              onChange={setTidyTeiHeader}
+                              title={t('LW.settings.editor.tidy_tei_header')}
+                              type="toggle"
+                              value={tidyTeiHeader}
+                            />
+                          )}
                           {isDesktop && <ShowPackStringCounts />}
                           {isDesktop && <MatchAcrossLineBreaks />}
                         </List>

@@ -192,6 +192,7 @@
       "editor": {
         "Strip East Asian whitespace": "移除東亞字元之間的空格",
         "strip_east_asian_whitespace": "移除東亞字元之間的空格",
+        "tidy_tei_header": "開啟檔案時整理 TEI 檔頭（不刪除任何內容）",
         "Show Raw XML panel": "顯示原始 XML 面板",
         "asian font": "東亞字型",
         "asian_font": "東亞字型",

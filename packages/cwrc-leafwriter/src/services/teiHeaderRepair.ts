@@ -96,10 +96,25 @@ export const repairTeiHeader = (xml: string, schemaText: string): HeaderRepair |
   const afterOrder = sorted.map((element) => element.localName);
   if (names.every((name, index) => name === afterOrder[index])) return null;
 
+  // Each comment or processing instruction travels with the element it precedes.
+  const leading = new Map<Element, Node[]>();
+  let pending: Node[] = [];
+  for (const node of Array.from(header.childNodes)) {
+    if (node instanceof Element) {
+      leading.set(node, pending);
+      pending = [];
+    } else if (node.nodeType !== Node.TEXT_NODE) {
+      pending.push(node);
+    }
+  }
+
   while (header.firstChild) header.removeChild(header.firstChild);
   sorted.forEach((element, index) => {
-    header.appendChild(document.createTextNode('\n    '));
-    header.appendChild(element);
+    for (const node of [...leading.get(element)!, element]) {
+      header.appendChild(document.createTextNode('\n    '));
+      header.appendChild(node);
+    }
+    if (index === sorted.length - 1) pending.forEach((node) => header.appendChild(node));
     if (index === sorted.length - 1) header.appendChild(document.createTextNode('\n  '));
   });
 

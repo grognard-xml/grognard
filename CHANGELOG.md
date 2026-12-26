@@ -1453,3 +1453,16 @@ The last step of an import (and `finalize_body` run over a file already in the p
 ### Attributes panel: long values wrap
 
 - A value field in the Attributes panel now grows to show a long value, wrapping at spaces, so `#lem-a #lem-b` is readable in full. Enter still commits the value.
+
+### Fixed: switching to Source mode dropped `<encodingDesc>`
+
+- Switching from Visual to Source mode no longer removes `<encodingDesc>` from the header, so saving afterwards keeps `<classDecl>`, `<projectDesc>`, `<editorialDecl>` and the rest. Only the `<appInfo>` save stamp and `<charDecl>` used to come back. Visual-mode validation now checks `<encodingDesc>` too.
+- The switch also no longer rewrites `<publicationStmt>` (which could remove the publisher, date and others when it held a `<p>` as well) or `<language>`. Visual-mode validation now sees both as they are in the file.
+- Opening a file no longer rewrites them either, or wraps loose text in `<sourceDesc>`. Older headers such as `<language>English</language>` are now left as written.
+
+### Fixed: editing metadata could remove other metadata
+
+- Editing the source description, applying a source profile to a folder, or linking authorities after an import no longer rebuilds `<biblStruct>`. Only the fields that changed are written, so publisher, place, series, identifiers, `<respStmt>`, author ids and other markup stay.
+- A File metadata or project metadata edit no longer rewrites unchanged fields or removes a `<publicationStmt>` paragraph or structured element.
+- The teiHeader order repair keeps comments.
+- New setting, off by default: **Tidy the TEI header when opening a file**. It adds `@ident` to recognised language names, wraps loose text in `<p>`, and puts the publisher first, adding an empty one if there is none. The only thing it removes is a completely empty `<p/>` in `<publicationStmt>`.

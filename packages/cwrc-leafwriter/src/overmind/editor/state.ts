@@ -68,6 +68,8 @@ export type EditorStateType = {
   showNotes: boolean;
   /** Strip inter-character whitespace on load for no-space East Asian docs. */
   stripCjkWhitespace: boolean;
+  /** Tidy the TEI header on opening a file. Never removes anything; off by default. */
+  tidyTeiHeader: boolean;
   /** Reject Find & Replace edits that would leave the document's XML not well-formed. */
   validateXmlOnReplace: boolean;
 };
@@ -119,6 +121,7 @@ export const state: EditorStateType = {
   showBreaks: true,
   showNotes: true,
   stripCjkWhitespace: true,
+  tidyTeiHeader: false,
   validateXmlOnReplace: true,
   schemas: {},
   schemasList: derived((state: EditorStateType) => Object.values(state.schemas)),

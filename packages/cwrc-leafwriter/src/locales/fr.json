@@ -752,6 +752,7 @@
       "editor": {
         "Show Raw XML panel": "Afficher le panneau XML brut",
         "strip_east_asian_whitespace": "Supprimer les espaces entre les caractères asiatiques",
+        "tidy_tei_header": "Mettre en ordre l’en-tête TEI à l’ouverture d’un fichier (rien n’est supprimé)",
         "asian font": "Police asiatique",
         "asian_font": "Police asiatique",
         "default fonts": "polices par défaut",

@@ -626,6 +626,7 @@
         "font size": "Schriftgröße",
         "Strip East Asian whitespace": "Entferne Leerzeichen zwischen ostasiatischen Zeichen",
         "strip_east_asian_whitespace": "Entferne Leerzeichen zwischen ostasiatischen Zeichen",
+        "tidy_tei_header": "TEI-Header beim Öffnen einer Datei aufräumen (nichts wird entfernt)",
         "asian_font": "Asiatische Schriftart",
         "default_fonts": "standardschriftarten",
         "latin_font": "Lateinische Schriftart",

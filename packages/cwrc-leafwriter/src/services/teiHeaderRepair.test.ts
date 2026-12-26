@@ -26,4 +26,10 @@ describe('repairTeiHeader', () => {
     );
     expect(repairTeiHeader(valid, schema)).toBeNull();
   });
+
+  it('keeps each comment with the element it precedes', () => {
+    const commented = invalid.replace('<revisionDesc/>', '<!--history--><revisionDesc/>');
+    const repaired = repairTeiHeader(commented, schema)!.repairedXml;
+    expect(repaired).toMatch(/<profileDesc\/>\s*<!--history-->\s*<revisionDesc\/>/);
+  });
 });

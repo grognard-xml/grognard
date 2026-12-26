@@ -36,7 +36,6 @@ import {
 } from '@src/desktop/explorer/treeUtils';
 import { prepareDesktopDocument } from '@src/desktop/resolveDocumentSchemas';
 import { isCorpusExcludedPath } from '@src/desktop/infrastructurePaths';
-import { normalizeTeiHeaderLanguageElements } from '@src/desktop/teiHeaderXml';
 import { updateTagStatsForFile } from '@src/desktop/tagging/tagStats';
 import {
   findCompanionTranslationFiles,
@@ -90,6 +89,7 @@ import { validateImportedXmlRelaxNg } from '@src/desktop/documentImportValidatio
 import {
   mergeEditorBodyWithStoredHeader,
   stripTeiHeaderForVisualEditor,
+  tidyTeiHeader,
 } from '@src/desktop/teiHeaderXml';
 import { isDesktop, type WorkspaceCursorPosition } from '@src/types/desktop';
 import { buildSkeletonForCatalog } from '@src/desktop/schemaTemplates';
@@ -1444,7 +1444,10 @@ const prepareFileContent = async ({ state }: Context, filePath: string, content:
 
   registerDesktopSchemas([...state.project.projectSchemas, ...prepared.schemas]);
 
-  return normalizeTeiHeaderLanguageElements(prepared.content);
+  // Set by the "tidy TEI header" toggle in Settings; off unless the user turns it on.
+  return localStorage.getItem('tidyTeiHeader') === 'true'
+    ? tidyTeiHeader(prepared.content)
+    : prepared.content;
 };
 
 /**

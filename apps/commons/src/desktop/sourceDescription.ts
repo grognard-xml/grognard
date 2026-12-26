@@ -90,26 +90,28 @@ const descendantNS = (root: Element, localName: string): Element | null =>
   root.getElementsByTagName(localName)[0] ??
   null;
 
+const readAuthor = (el: Element): SourceAuthor => {
+  const name = el.textContent?.trim() ?? '';
+  let ref = el.getAttribute('ref') ?? undefined;
+  const key = el.getAttribute('key') ?? undefined;
+  if (!ref && !key) {
+    const legacyN = (el.getAttribute('n') ?? '').trim();
+    if (/^\d+$/.test(legacyN)) {
+      ref = `NORBERT:person-${legacyN}`;
+    } else {
+      const wikidataRef = legacyN.match(/^(?:Q\d+|https?:\/\/.*)$/i) ? legacyN : '';
+      if (wikidataRef.startsWith('http')) ref = wikidataRef;
+      else if (/^Q\d+$/i.test(wikidataRef)) {
+        ref = `https://www.wikidata.org/entity/${wikidataRef.toUpperCase()}`;
+      }
+    }
+  }
+  return { name, ref, key };
+};
+
 const readAuthors = (parent: Element): SourceAuthor[] =>
   childrenNS(parent, 'author')
-    .map((el) => {
-      const name = el.textContent?.trim() ?? '';
-      let ref = el.getAttribute('ref') ?? undefined;
-      const key = el.getAttribute('key') ?? undefined;
-      if (!ref && !key) {
-        const legacyN = (el.getAttribute('n') ?? '').trim();
-        if (/^\d+$/.test(legacyN)) {
-          ref = `NORBERT:person-${legacyN}`;
-        } else {
-          const wikidataRef = legacyN.match(/^(?:Q\d+|https?:\/\/.*)$/i) ? legacyN : '';
-          if (wikidataRef.startsWith('http')) ref = wikidataRef;
-          else if (/^Q\d+$/i.test(wikidataRef)) {
-            ref = `https://www.wikidata.org/entity/${wikidataRef.toUpperCase()}`;
-          }
-        }
-      }
-      return { name, ref, key };
-    })
+    .map(readAuthor)
     .filter((author) => author.name);
 
 export const readSourceDescription = (header: Element): SourceDescription => {
@@ -172,20 +174,6 @@ export const readSourceDescription = (header: Element): SourceDescription => {
   if (isSourceFormat(msDescFormat)) result.format = msDescFormat;
 
   return result;
-};
-
-const removeChildrenNS = (parent: Element, localName: string) => {
-  for (const el of childrenNS(parent, localName)) {
-    parent.removeChild(el);
-  }
-};
-
-const makeAuthorElement = (doc: Document, author: SourceAuthor): Element => {
-  const el = doc.createElementNS(TEI_NS, 'author');
-  el.textContent = author.name;
-  if (author.ref?.trim()) el.setAttribute('ref', author.ref.trim());
-  else if (author.key?.trim()) el.setAttribute('key', author.key.trim());
-  return el;
 };
 
 /**
@@ -299,30 +287,91 @@ const ensureHeaderChild = (header: Element, localName: string): Element => {
   return el;
 };
 
-const applyTitleRefKey = (title: Element, data: SourceDescription) => {
-  title.removeAttribute('ref');
-  title.removeAttribute('key');
-  if (data.titleRef?.trim()) title.setAttribute('ref', data.titleRef.trim());
-  else if (data.titleKey?.trim()) title.setAttribute('key', data.titleKey.trim());
+const makeAuthorElement = (doc: Document, author: SourceAuthor): Element => {
+  const el = doc.createElementNS(TEI_NS, 'author');
+  el.textContent = author.name;
+  if (author.ref?.trim()) el.setAttribute('ref', author.ref.trim());
+  else if (author.key?.trim()) el.setAttribute('key', author.key.trim());
+  return el;
 };
 
-const applyTitleStmt = (fileDesc: Element, data: SourceDescription) => {
+const makeElement = (doc: Document, localName: string, text?: string): Element => {
+  const el = doc.createElementNS(TEI_NS, localName);
+  if (text !== undefined) el.textContent = text;
+  return el;
+};
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Set `text` only if it differs, so that markup inside an unchanged element survives. */
+const setText = (el: Element, text: string) => {
+  if ((el.textContent ?? '').trim() !== text.trim()) el.textContent = text;
+};
+
+/** Update @ref/@key when the authority link changed; otherwise leave both as they are. */
+const setLink = (el: Element, next: SourceAuthor, previous: Partial<SourceAuthor>) => {
+  if (next.ref === previous.ref && next.key === previous.key) return;
+  el.removeAttribute('ref');
+  el.removeAttribute('key');
+  if (next.ref?.trim()) el.setAttribute('ref', next.ref.trim());
+  else if (next.key?.trim()) el.setAttribute('key', next.key.trim());
+};
+
+const linkOf = (data: SourceDescription): SourceAuthor => ({
+  name: data.title,
+  ref: data.titleRef,
+  key: data.titleKey,
+});
+
+/** Make the authors of `parent` match `authors`, reusing the elements (and so their ids, roles
+ * and inner markup) of those that are still there. */
+const applyAuthors = (parent: Element, authors: SourceAuthor[], after: Element | null) => {
+  const doc = parent.ownerDocument!;
+  const unmatched = childrenNS(parent, 'author')
+    .map((el) => ({ el, author: readAuthor(el) }))
+    .filter(({ author }) => author.name);
+  const anchor = unmatched.length
+    ? unmatched[unmatched.length - 1]!.el.nextSibling
+    : (after?.nextSibling ?? null);
+
+  const elements = authors.map((author) => {
+    let index = unmatched.findIndex((item) => item.author.name === author.name.trim());
+    if (index === -1) {
+      index = unmatched.findIndex(
+        ({ author: old }) =>
+          Boolean(author.ref && author.ref === old.ref) ||
+          Boolean(author.key && author.key === old.key),
+      );
+    }
+    if (index === -1) return makeAuthorElement(doc, author);
+    const [match] = unmatched.splice(index, 1);
+    setText(match!.el, author.name);
+    setLink(match!.el, author, match!.author);
+    return match!.el;
+  });
+
+  for (const { el } of unmatched) parent.removeChild(el);
+  const before = anchor && anchor.parentNode === parent ? anchor : null;
+  for (const el of elements) parent.insertBefore(el, before);
+};
+
+const applyTitleStmt = (fileDesc: Element, data: SourceDescription, current: SourceDescription) => {
+  const titleChanged = !same(linkOf(data), linkOf(current));
+  const authorsChanged = !same(data.authors, current.authors);
+  if (!titleChanged && !authorsChanged) return;
+
   const doc = fileDesc.ownerDocument!;
   const titleStmt = ensureChild(fileDesc, 'titleStmt');
-
   let title = childNS(titleStmt, 'title');
   if (!title) {
-    title = doc.createElementNS(TEI_NS, 'title');
+    title = makeElement(doc, 'title');
     titleStmt.insertBefore(title, titleStmt.firstChild);
   }
-  title.textContent = data.title;
-  applyTitleRefKey(title, data);
-
-  removeChildrenNS(titleStmt, 'author');
-  const anchor: Node | null = title.nextSibling;
-  for (const author of data.authors) {
-    titleStmt.insertBefore(makeAuthorElement(doc, author), anchor);
+  if (titleChanged) {
+    setText(title, data.title);
+    setLink(title, linkOf(data), linkOf(current));
   }
+  if (authorsChanged) applyAuthors(titleStmt, data.authors, title);
 };
 
 const applyCreationDate = (header: Element, date: SourceWorkDate) => {
@@ -439,79 +488,163 @@ const hasExistingMsDescFormat = (sourceDesc: Element): boolean => {
   return Boolean(objectDesc?.hasAttribute('form'));
 };
 
+/** biblStruct and p cannot coexist in sourceDesc, so each paragraph moves, contents and
+ * attributes, into a note. The first one is the transcription source. */
+const moveParagraphsToNotes = (sourceDesc: Element, biblStruct: Element) => {
+  for (const paragraph of childrenNS(sourceDesc, 'p')) {
+    if (paragraph.childNodes.length > 0 || paragraph.attributes.length > 0) {
+      const note = makeElement(sourceDesc.ownerDocument!, 'note');
+      for (const attr of Array.from(paragraph.attributes)) {
+        note.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
+      }
+      while (paragraph.firstChild) note.appendChild(paragraph.firstChild);
+      biblStruct.appendChild(note);
+    }
+    sourceDesc.removeChild(paragraph);
+  }
+};
+
+/** Set, create or (for an empty value) remove the note that matches `isWanted`. */
+const applyNote = (
+  biblStruct: Element,
+  value: string,
+  isWanted: (note: Element) => boolean,
+  type?: string,
+) => {
+  const note = childrenNS(biblStruct, 'note').find(isWanted);
+  if (!value) {
+    if (note) biblStruct.removeChild(note);
+    return;
+  }
+  if (note) {
+    setText(note, value);
+    return;
+  }
+  const created = makeElement(biblStruct.ownerDocument!, 'note', value);
+  if (type) created.setAttribute('type', type);
+  biblStruct.appendChild(created);
+};
+
+const isFormatNote = (note: Element) => note.getAttribute('type') === 'format';
+
+/** Whether a biblStruct holds nothing beyond the empty shell this panel creates. */
+const isEmptyBiblStruct = (biblStruct: Element): boolean =>
+  Array.from(biblStruct.getElementsByTagName('*')).every(
+    (el) =>
+      ['monogr', 'title', 'imprint', 'date'].includes(el.localName) && el.attributes.length === 0,
+  ) && !(biblStruct.textContent ?? '').trim();
+
 const applySourceDesc = (
   fileDesc: Element,
   data: SourceDescription,
+  current: SourceDescription,
   useMsDescFormat: boolean | undefined,
 ) => {
-  const doc = fileDesc.ownerDocument!;
   const sourceDesc = ensureChild(fileDesc, 'sourceDesc');
-  const resolvedUseMsDescFormat = useMsDescFormat ?? hasExistingMsDescFormat(sourceDesc);
+  const doc = fileDesc.ownerDocument!;
+  const useMsDesc = useMsDescFormat ?? hasExistingMsDescFormat(sourceDesc);
 
-  applyMsDescFormat(sourceDesc, resolvedUseMsDescFormat ? data.format : undefined);
-
-  if (!hasBiblContent(data, resolvedUseMsDescFormat)) {
-    removeChildrenNS(sourceDesc, 'biblStruct');
-    if (sourceDesc.children.length === 0) {
-      // sourceDesc cannot be empty — keep a valid empty <p/>.
-      sourceDesc.appendChild(doc.createElementNS(TEI_NS, 'p'));
-    }
-    return;
+  if (data.format !== current.format) {
+    applyMsDescFormat(sourceDesc, useMsDesc ? data.format : undefined);
   }
-
-  // biblStruct and p cannot coexist in sourceDesc; legacy p text moves to the note.
-  removeChildrenNS(sourceDesc, 'p');
 
   let biblStruct = childNS(sourceDesc, 'biblStruct');
   if (!biblStruct) {
-    biblStruct = doc.createElementNS(TEI_NS, 'biblStruct');
+    if (!hasBiblContent(data, useMsDesc)) {
+      // sourceDesc cannot be empty — keep a valid empty <p/>.
+      if (sourceDesc.children.length === 0) sourceDesc.appendChild(makeElement(doc, 'p'));
+      return;
+    }
+    biblStruct = makeElement(doc, 'biblStruct');
     sourceDesc.insertBefore(biblStruct, sourceDesc.firstChild);
-  }
-  while (biblStruct.firstChild) biblStruct.removeChild(biblStruct.firstChild);
-
-  const monogr = doc.createElementNS(TEI_NS, 'monogr');
-  biblStruct.appendChild(monogr);
-
-  for (const author of data.authors) {
-    monogr.appendChild(makeAuthorElement(doc, author));
+    moveParagraphsToNotes(sourceDesc, biblStruct);
+    // Everything is new to a new biblStruct, apart from what just moved into it.
+    current = { ...emptySourceDescription(), sourceNote: current.sourceNote };
   }
 
-  const title = doc.createElementNS(TEI_NS, 'title');
-  title.textContent = data.title.trim();
-  applyTitleRefKey(title, data);
-  monogr.appendChild(title);
+  let monogr = childNS(biblStruct, 'monogr');
+  const isNewMonogr = !monogr;
+  if (!monogr) {
+    monogr = makeElement(doc, 'monogr');
+    const analytic = childNS(biblStruct, 'analytic');
+    biblStruct.insertBefore(monogr, analytic ? analytic.nextSibling : biblStruct.firstChild);
+  }
 
-  if (data.edition.trim()) {
-    const edition = doc.createElementNS(TEI_NS, 'edition');
-    edition.textContent = data.edition.trim();
-    monogr.appendChild(edition);
+  // monogr mirrors titleStmt, but may describe the source differently (the title of the printed
+  // book, its own authors). Only a copy that still matches follows the edit.
+  const names = (authors: SourceAuthor[]) => authors.map((author) => author.name);
+  const monogrAuthors = names(readAuthors(monogr));
+  const authorsMirrored = monogrAuthors.length === 0 || same(monogrAuthors, names(current.authors));
+  if (isNewMonogr || (!same(data.authors, current.authors) && authorsMirrored)) {
+    applyAuthors(monogr, data.authors, null);
+  }
+
+  let title = childNS(monogr, 'title');
+  if (!title) {
+    title = makeElement(doc, 'title');
+    const authors = childrenNS(monogr, 'author');
+    monogr.insertBefore(
+      title,
+      authors.length ? authors[authors.length - 1]!.nextSibling : monogr.firstChild,
+    );
+    setText(title, data.title.trim());
+    setLink(title, linkOf(data), {});
+  } else if (
+    !same(linkOf(data), linkOf(current)) &&
+    ['', current.title].includes(title.textContent?.trim() ?? '')
+  ) {
+    setText(title, data.title.trim());
+    setLink(title, linkOf(data), linkOf(current));
   }
 
   // imprint is required inside monogr; an empty <date/> keeps it valid.
-  const imprint = doc.createElementNS(TEI_NS, 'imprint');
-  const imprintDate = doc.createElementNS(TEI_NS, 'date');
+  let imprint = childNS(monogr, 'imprint');
+  if (!imprint) {
+    imprint = makeElement(doc, 'imprint');
+    imprint.appendChild(makeElement(doc, 'date'));
+    monogr.appendChild(imprint);
+  }
+
+  if (data.edition.trim() !== current.edition) {
+    let edition = childNS(monogr, 'edition');
+    if (!data.edition.trim()) {
+      if (edition) monogr.removeChild(edition);
+    } else {
+      if (!edition) {
+        edition = makeElement(doc, 'edition');
+        monogr.insertBefore(edition, imprint);
+      }
+      setText(edition, data.edition.trim());
+    }
+  }
+
   const editionYear = data.editionDate.trim();
-  if (editionYear) {
-    const attrs = editionDateAttrs(editionYear);
-    if (attrs.when) imprintDate.setAttribute('when', attrs.when);
-    if (attrs.from) imprintDate.setAttribute('from', attrs.from);
-    if (attrs.to) imprintDate.setAttribute('to', attrs.to);
-    imprintDate.textContent = editionYear;
-  }
-  imprint.appendChild(imprintDate);
-  monogr.appendChild(imprint);
-
-  if (data.sourceNote.trim()) {
-    const note = doc.createElementNS(TEI_NS, 'note');
-    note.textContent = data.sourceNote.trim();
-    biblStruct.appendChild(note);
+  if (editionYear !== current.editionDate) {
+    const date = ensureChild(imprint, 'date');
+    for (const name of ['when', 'from', 'to', 'notBefore', 'notAfter']) date.removeAttribute(name);
+    for (const [name, value] of Object.entries(editionDateAttrs(editionYear))) {
+      if (value) date.setAttribute(name, value);
+    }
+    date.textContent = editionYear;
   }
 
-  if (!resolvedUseMsDescFormat && data.format) {
-    const formatNote = doc.createElementNS(TEI_NS, 'note');
-    formatNote.setAttribute('type', 'format');
-    formatNote.textContent = data.format;
-    biblStruct.appendChild(formatNote);
+  if (data.sourceNote.trim() !== current.sourceNote) {
+    applyNote(biblStruct, data.sourceNote.trim(), (note) => !isFormatNote(note));
+  }
+  if (!useMsDesc && (data.format !== current.format || !childNS(sourceDesc, 'msDesc'))) {
+    const stored = childrenNS(biblStruct, 'note').find(isFormatNote)?.textContent?.trim();
+    if (data.format && data.format !== stored) {
+      applyNote(biblStruct, data.format, isFormatNote, 'format');
+    } else if (!data.format && current.format) {
+      applyNote(biblStruct, '', isFormatNote);
+    }
+  } else if (useMsDesc && data.format !== current.format) {
+    applyNote(biblStruct, '', isFormatNote);
+  }
+
+  if (!hasBiblContent(data, useMsDesc) && isEmptyBiblStruct(biblStruct)) {
+    sourceDesc.removeChild(biblStruct);
+    if (sourceDesc.children.length === 0) sourceDesc.appendChild(makeElement(doc, 'p'));
   }
 };
 
@@ -529,10 +662,16 @@ export const applySourceDescription = (
   data: SourceDescription,
   useMsDescFormat?: boolean,
 ) => {
+  // Only what differs from the file is written: the panel models a small part of the header, and
+  // everything else in it has to survive.
+  const current = readSourceDescription(header);
+  const sameDate = same(data.workDate, current.workDate);
+  if (same({ ...data, workDate: {} }, { ...current, workDate: {} }) && sameDate) return;
+
   const fileDesc = ensureHeaderChild(header, 'fileDesc');
-  applyTitleStmt(fileDesc, data);
-  applySourceDesc(fileDesc, data, useMsDescFormat);
-  applyCreationDate(header, data.workDate);
+  applyTitleStmt(fileDesc, data, current);
+  applySourceDesc(fileDesc, data, current, useMsDescFormat);
+  if (!sameDate) applyCreationDate(header, data.workDate);
 };
 
 export const readSourceDescriptionFromXml = (xml: string): SourceDescription => {
@@ -554,6 +693,8 @@ export const applySourceDescriptionToXml = (
   if (doc.querySelector('parsererror')) return xml;
   const header = findTeiHeader(doc);
   if (!header) return xml;
+  const before = new XMLSerializer().serializeToString(doc);
   applySourceDescription(header, data, useMsDescFormat);
-  return new XMLSerializer().serializeToString(doc);
+  const after = new XMLSerializer().serializeToString(doc);
+  return after === before ? xml : after;
 };
